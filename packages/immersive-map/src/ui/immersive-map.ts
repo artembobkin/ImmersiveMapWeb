@@ -834,6 +834,11 @@ export class ImmersiveMapRenderer {
     // A hidden page parks the loop, and showing it again draws what accumulated.
     document.addEventListener("visibilitychange", () => this.loop.setParked(document.hidden), { signal: this.abort.signal });
     this.loop.setParked(document.hidden);
+    // A load that failed waits out a pause that grows with each failure, up to a minute offline:
+    // the network coming back ends the pauses of the loads that failed for want of it. It only
+    // hastens a retry. Nothing is held back while the browser says it is offline, which it also
+    // says of a tile server on the same machine.
+    globalThis.addEventListener?.("online", () => this.networkDidReturn(), { signal: this.abort.signal });
     void device.lost.then((info) => {
       if (this.destroyed) return;
       console.error(`ImmersiveMap lost its WebGPU device: ${info.message}`);
@@ -1232,6 +1237,15 @@ export class ImmersiveMapRenderer {
   }
 
   /** Tears everything down: the loop, the listeners, the workers, the GPU resources and the canvas. */
+  /** The network is back after being away: the tiles, the terrain and the models that failed without it are asked again. */
+  private networkDidReturn(): void {
+    if (this.destroyed) return;
+    // The loader is made once the workers are: an event before that finds nothing waiting.
+    (this.loader as TileLoader<DownloadHandle> | undefined)?.networkDidReturn();
+    this.relief?.store.networkDidReturn();
+    (this.models as ImmersiveMapModelRuntime | undefined)?.networkDidReturn();
+  }
+
   destroy(): void {
     if (this.destroyed) return;
     this.destroyed = true;

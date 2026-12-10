@@ -61,6 +61,8 @@ export class ImmersiveMapModelRuntime {
   readonly state = new SceneModelFrameState();
   readonly sceneModels: SceneModelRenderSubsystem;
   readonly modelTiles: ModelTileRenderSubsystem;
+  /** The archive's tiles, undefined for a map without a model archive. */
+  private modelTileStore: ModelTileStore<ModelTileMesh> | undefined;
   readonly selection: SceneModelSelection;
   private readonly tapListeners = new Set<(event: ImmersiveMapSceneModelTapEvent) => void>();
   private readonly meshFactory: SceneModelGpuMeshFactory;
@@ -117,6 +119,7 @@ export class ImmersiveMapModelRuntime {
         },
       });
       this.destroySource = () => source.destroy();
+      this.modelTileStore = store;
     }
     this.modelTiles = new ModelTileRenderSubsystem(
       pipelines,
@@ -170,6 +173,11 @@ export class ImmersiveMapModelRuntime {
   /** A model moving, a tile rising or being written: the frames keep coming. */
   get isAnimating(): boolean {
     return this.sceneModels.hasActiveAnimations || this.modelTiles.isActive;
+  }
+
+  /** The network is back after being away: the model tiles that failed without it are asked again. */
+  networkDidReturn(): void {
+    this.modelTileStore?.networkDidReturn();
   }
 
   destroy(): void {

@@ -229,6 +229,23 @@ export class ModelTileStore<Mesh extends ModelTileStoreMesh> {
     this.options.invalidate();
   }
 
+  /**
+   * The network is back after being away: the tiles waiting out a pause
+   * after a failure are asked again on the frame this requests, and their
+   * failures are forgotten, so one that fails again (the network is often
+   * up a moment before a request gets through) waits the base pause and not
+   * the minute it had grown to offline.
+   */
+  networkDidReturn(): void {
+    let released = false;
+    for (const [key, state] of this.states) {
+      if (state.kind !== "failed") continue;
+      this.states.delete(key);
+      released = true;
+    }
+    if (released && !this.destroyed) this.options.invalidate();
+  }
+
   private failLoad(key: string): void {
     const state = this.states.get(key);
     const attempts = state?.kind === "loading" ? state.failedAttempts + 1 : 1;
