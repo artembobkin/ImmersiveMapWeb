@@ -54,6 +54,13 @@ export interface ImmersiveMapModelRuntimeOptions {
   readonly syncSelection: () => void;
 }
 
+/** What a model archive's store is made of: another value of it replaces the store. */
+function archiveIdentity(settings: ImmersiveMapSettings): string {
+  const archive = settings.data.modelArchive;
+  const cache = settings.tiles.cache;
+  return JSON.stringify([archive.archiveURL, archive.requestHeaders, cache.preparedTileCacheEnabled ? archive.diskCacheSizeInBytes : 0, cache.clearDiskCachesOnLaunch]);
+}
+
 export class ImmersiveMapModelRuntime {
   /** The app's scene models (`ImmersiveMap.sceneModels`). */
   readonly controller: ImmersiveMapSceneModelsController;
@@ -89,38 +96,8 @@ export class ImmersiveMapModelRuntime {
       for (const listener of this.tapListeners) listener(event);
     };
 
-    // The model archive: none for a map without one (`modelArchive(null)`).
-    const archive = options.settings().data.modelArchive;
-    let store: ModelTileStore<ModelTileMesh> | undefined;
-    let uploader: ModelTileUploader | undefined;
-    if (archive.archiveURL !== null) {
-      const source = new ModelTileSource({
-        archiveURL: new URL(archive.archiveURL, location.href).href,
-        // The hosted archive's tiles are at addresses a CDN keeps. Another archive's are read out of it.
-        tileAddresses:
-          archive.archiveURL === ImmersiveMapTilesService.modelArchiveURL
-            ? { template: ImmersiveMapTilesService.modelTileURLTemplate, base: location.href, maximumZoom: Infinity }
-            : undefined,
-        requestHeaders: { ...archive.requestHeaders },
-        diskCacheSizeInBytes: options.settings().tiles.cache.preparedTileCacheEnabled ? archive.diskCacheSizeInBytes : 0,
-        clearsDiskCache: options.settings().tiles.cache.clearDiskCachesOnLaunch,
-        // Decision B14: the archive's ASTC blocks where the GPU samples them, RGBA8 decoded in the worker elsewhere.
-        textureMode: gpu.capabilities.textureCompressionASTC ? "astc" : "rgba8",
-      });
-      const tileUploader = new ModelTileUploader(device, pipelines.modelTileTextureLayout, pipelines.modelTileSampler, options.requestFrame);
-      uploader = tileUploader;
-      store = new ModelTileStore<ModelTileMesh>({
-        costLimitBytes: archive.memoryBudgetInBytes,
-        invalidate: options.requestFrame,
-        load: async (tile) => {
-          const answer = await source.load(tile);
-          if (answer.kind !== "tile") return answer;
-          return { kind: "mesh", mesh: await tileUploader.upload(answer.tile) };
-        },
-      });
-      this.destroySource = () => source.destroy();
-      this.modelTileStore = store;
-    }
+    this.pipelines = pipelines;
+    const { store, uploader } = this.makeArchive(options.settings());
     this.modelTiles = new ModelTileRenderSubsystem(
       pipelines,
       options.standingFrame,
@@ -134,12 +111,69 @@ export class ImmersiveMapModelRuntime {
       options.modelTileFrame,
       this.state,
       // The culled draws name their record as the indirect draw's first instance, and the culling ranks by subgroup ballots.
-      store !== undefined && gpu.capabilities.indirectFirstInstance && gpu.capabilities.subgroups ? new ModelTileTriangleCuller(device, options.standingFrame.cameraBuffer) : undefined,
+      gpu.capabilities.indirectFirstInstance && gpu.capabilities.subgroups ? new ModelTileTriangleCuller(device, options.standingFrame.cameraBuffer) : undefined,
       options.pipeline.sampleCount,
     );
   }
 
   private destroySource: () => void = () => undefined;
+  private readonly pipelines: ModelPipelines;
+  /** What the archive's store, source and uploader were made of (`archiveIdentity`). */
+  private archiveMadeOf: string | undefined;
+
+  /**
+   * The model archive's settings applied to the open map: a new budget
+   * trims the loaded tiles, and another archive (its URL, its headers, its
+   * disk cache) replaces the store, the source and the uploader, the
+   * pipelines kept. How the models draw is read each frame already.
+   */
+  applySettings(settings: ImmersiveMapSettings): void {
+    if (archiveIdentity(settings) !== this.archiveMadeOf) {
+      this.destroySource();
+      this.destroySource = () => undefined;
+      const { store, uploader } = this.makeArchive(settings);
+      this.modelTiles.replaceArchive(store, uploader);
+      this.options.requestFrame();
+      return;
+    }
+    this.modelTileStore?.setCostLimit(settings.data.modelArchive.memoryBudgetInBytes);
+  }
+
+  /** The archive's store and uploader for the settings, none for a map without one (`modelArchive(null)`). */
+  private makeArchive(settings: ImmersiveMapSettings): { store: ModelTileStore<ModelTileMesh> | undefined; uploader: ModelTileUploader | undefined } {
+    const { options, pipelines } = this;
+    const { device } = options.gpu;
+    this.archiveMadeOf = archiveIdentity(settings);
+    this.modelTileStore = undefined;
+    const archive = settings.data.modelArchive;
+    if (archive.archiveURL === null) return { store: undefined, uploader: undefined };
+    const source = new ModelTileSource({
+      archiveURL: new URL(archive.archiveURL, location.href).href,
+      // The hosted archive's tiles are at addresses a CDN keeps. Another archive's are read out of it.
+      tileAddresses:
+        archive.archiveURL === ImmersiveMapTilesService.modelArchiveURL
+          ? { template: ImmersiveMapTilesService.modelTileURLTemplate, base: location.href, maximumZoom: Infinity }
+          : undefined,
+      requestHeaders: { ...archive.requestHeaders },
+      diskCacheSizeInBytes: settings.tiles.cache.preparedTileCacheEnabled ? archive.diskCacheSizeInBytes : 0,
+      clearsDiskCache: settings.tiles.cache.clearDiskCachesOnLaunch,
+      // Decision B14: the archive's ASTC blocks where the GPU samples them, RGBA8 decoded in the worker elsewhere.
+      textureMode: options.gpu.capabilities.textureCompressionASTC ? "astc" : "rgba8",
+    });
+    const uploader = new ModelTileUploader(device, pipelines.modelTileTextureLayout, pipelines.modelTileSampler, options.requestFrame);
+    const store = new ModelTileStore<ModelTileMesh>({
+      costLimitBytes: archive.memoryBudgetInBytes,
+      invalidate: options.requestFrame,
+      load: async (tile) => {
+        const answer = await source.load(tile);
+        if (answer.kind !== "tile") return answer;
+        return { kind: "mesh", mesh: await uploader.upload(answer.tile) };
+      },
+    });
+    this.destroySource = () => source.destroy();
+    this.modelTileStore = store;
+    return { store, uploader };
+  }
 
   /** Registers the subsystems: call before the buildings' are registered. */
   register(engine: FrameEngine): void {

@@ -31,12 +31,12 @@ import { GroundReliefUniform } from "./ground-relief-uniform.ts";
  * after reads `frame`.
  */
 export class GroundReliefFrameState {
-  private readonly configuredExaggeration: number;
+  private configuredExaggeration: number;
   private readonly appearZoom: number;
-  private readonly collapseZoom: number;
-  private readonly collapsesWhereTerrainIsMissing: boolean;
+  private collapseZoom: number;
+  private collapsesWhereTerrainIsMissing: boolean;
   private readonly deepestTileZoom: number;
-  private readonly transitionSeconds: number;
+  private transitionSeconds: number;
   /**
    * The frame's tile zoom the ground rises from, the tile zoom of
    * `GroundReliefSettings.appearZoom`: a frame of coarser tiles, and
@@ -44,7 +44,7 @@ export class GroundReliefFrameState {
    */
   readonly fromTileZoom: number;
   /** The least height the camera keeps over the relief under it. */
-  readonly cameraClearanceMetres: number;
+  cameraClearanceMetres: number;
 
   private hillshadeStyle: ImmersiveMapHillshade;
   private occlusionStyle: ImmersiveMapTerrainOcclusion;
@@ -101,6 +101,21 @@ export class GroundReliefFrameState {
     store.setOcclusionKey(GroundReliefOcclusionKey.ofStyle(occlusion));
     this.resolveHillshade();
     this.publishDemandFrame();
+  }
+
+  /**
+   * The settings a running map changes in place (the Swift
+   * `GroundReliefFrameState.apply(settings:)`): the exaggeration, the
+   * collapse, the transition and the camera's clearance, which the next
+   * frame reads. The rest of the relief is built with it.
+   */
+  apply(settings: GroundReliefSettings): void {
+    this.configuredExaggeration = settings.exaggeration;
+    this.collapseZoom = settings.collapseZoom;
+    this.collapsesWhereTerrainIsMissing = settings.collapsesWhereTerrainIsMissing;
+    this.transitionSeconds = Math.max(settings.transitionSeconds, 0);
+    this.cameraClearanceMetres = Math.max(0, settings.cameraClearanceMetres);
+    this.settledFrame = undefined;
   }
 
   /** The relief as the frame draws it, settled by the setters before it. */

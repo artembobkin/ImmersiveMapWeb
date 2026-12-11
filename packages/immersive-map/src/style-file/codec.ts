@@ -336,7 +336,7 @@ export function decodeStyleFile(bytes: Uint8Array): StyleFileContents {
     if (error instanceof WireError) throw new StyleFileError(`the .imstyle file is damaged: ${error.message}`);
     throw error;
   }
-  problems.push(...checkStyleFilePatch(patch), ...checkAssets(assets));
+  problems.push(...checkStyleFilePatch(patch), ...checkAssets(assets), ...checkNamedAssets(patch, assets));
   if (problems.length > 0) throw new StyleFileError("the .imstyle file holds values out of their range", problems);
   return { engineVersion: (last(raw, field("engineVersion").number) as string | undefined) ?? "", patch, assets };
 }
@@ -456,7 +456,7 @@ function writeMessage(message: PreparedMessage, value: unknown, path: string): U
  * not have.
  */
 export function encodeStyleFile(contents: StyleFileContents): Uint8Array {
-  const problems = [...checkStyleFilePatch(contents.patch), ...checkAssets(contents.assets)];
+  const problems = [...checkStyleFilePatch(contents.patch), ...checkAssets(contents.assets), ...checkNamedAssets(contents.patch, contents.assets)];
   if (problems.length > 0) throw new StyleFileError("the settings cannot be written", problems);
   const file = messageOf("StyleFile");
   const field = (key: string) => file.byKey.get(key)!;
@@ -479,6 +479,37 @@ export function encodeStyleFile(contents: StyleFileContents): Uint8Array {
 }
 
 // ---- the check ----
+
+/**
+ * The names of assets the settings name (a string the schema marks
+ * `asset`) that the file does not carry, each at its path: a file that
+ * names one it does not carry is refused, as the core's check refuses it.
+ */
+function checkNamedAssets(patch: StyleFilePatch, assets: readonly StyleFileAsset[]): StyleFileProblem[] {
+  const carried = new Set(assets.map((asset) => asset.name));
+  const problems: StyleFileProblem[] = [];
+  const walk = (message: PreparedMessage, value: unknown, path: string): void => {
+    if (!isObject(value)) return;
+    let fields = message.fields;
+    const group: Readonly<Record<string, unknown>> = value;
+    if (message.shape === "union") {
+      const variant = message.fields.find((f) => f.variant === value.kind);
+      if (variant === undefined || variant.type !== "message") return;
+      fields = messageOf(refOf(variant)).fields;
+    } else if (message.shape !== "group") {
+      return;
+    }
+    for (const field of fields) {
+      const child = group[field.key];
+      if (child === undefined || child === null) continue;
+      const at = path === "" ? field.key : `${path}.${field.key}`;
+      if (field.asset === true && typeof child === "string" && !carried.has(child)) problems.push({ path: at, message: `the file carries no asset named ${JSON.stringify(child)}` });
+      if (field.type === "message" && !field.repeated) walk(messageOf(refOf(field)), child, at);
+    }
+  };
+  walk(messageOf("Settings"), patch, "");
+  return problems;
+}
 
 function checkAssets(assets: readonly StyleFileAsset[]): StyleFileProblem[] {
   const problems: StyleFileProblem[] = [];

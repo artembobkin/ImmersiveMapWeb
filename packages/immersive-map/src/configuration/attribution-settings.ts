@@ -84,6 +84,22 @@ export interface AttributionSettings {
    */
   readonly showsEngineCredit: boolean;
   /**
+   * Whether a line too wide for the map scrolls, slowly from its start to
+   * its end and back, so every credit stays readable: the badge is where
+   * the data's licences ask to show. A line that fits never moves. Off, or
+   * with reduced motion asked by the system (`prefers-reduced-motion`), a
+   * line that does not fit is cut with an ellipsis. On by default.
+   */
+  readonly scrollsWhenOverflowing: boolean;
+  /**
+   * How fast an overflowing line scrolls, in CSS pixels a second. 30 by
+   * default, slow enough to read. Zero or less leaves the line still, as
+   * `scrollsWhenOverflowing` off does.
+   */
+  readonly scrollSpeed: number;
+  /** How long an overflowing line rests at its start and at its end before it turns back, in seconds. 2 by default. */
+  readonly scrollPauseSeconds: number;
+  /**
    * The credit the badge shows in place of the tile source's, null for the
    * hosted service's. An empty one is the app taking the whole credit off
    * the badge (`ImmersiveMapSettings.resolvedAttribution`).
@@ -101,6 +117,9 @@ export const defaultAttributionSettings: AttributionSettings = Object.freeze({
   emphasizesLeadingCredit: false,
   isProvidedExternally: false,
   showsEngineCredit: true,
+  scrollsWhenOverflowing: true,
+  scrollSpeed: 30,
+  scrollPauseSeconds: 2,
   attributionOverride: null,
 });
 

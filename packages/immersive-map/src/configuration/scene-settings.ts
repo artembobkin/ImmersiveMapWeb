@@ -339,14 +339,6 @@ export function fogSettings(options: Options<FogSettings> = {}): FogSettings {
   return deepFreeze(mergeOptions(defaultFogSettings, options));
 }
 
-/**
- * The air of a night, for the night palette (`nightTheme`): the sky a deep
- * navy, the horizon a shade lighter in the hue of the palette's water, so
- * the far city sinks into the night and the ground fog, which takes the
- * horizon's colour unless it states its own, meets the sky at the line.
- */
-export const nightFogSettings: FogSettings = fogSettings({ skyColor: [0.03, 0.05, 0.11], horizonColor: [0.09, 0.12, 0.22] });
-
 /** When the extruded buildings and the models of a model archive stand up out of the flat map. */
 export interface ExtrusionSettings {
   /**

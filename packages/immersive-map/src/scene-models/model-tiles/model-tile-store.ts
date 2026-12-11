@@ -87,7 +87,7 @@ export class ModelTileStore<Mesh extends ModelTileStoreMesh> {
   private readonly emptyTiles = new Set<string>();
   private wantedTiles: Set<string> = new Set();
   private readonly zoomsTheArchiveLacks = new Set<number>();
-  private readonly costLimitBytes: number;
+  private costLimitBytes: number;
   private readonly now: () => number;
   private readonly schedule: (seconds: number, body: () => void) => void;
   private readonly warn: (message: string) => void;
@@ -170,6 +170,12 @@ export class ModelTileStore<Mesh extends ModelTileStoreMesh> {
   /** Releases what the last frame did not want (the Swift memory warning). */
   handleMemoryWarning(): void {
     this.release(this.cache.trim(0, this.wantedTiles));
+  }
+
+  /** A new budget for the loaded tiles, which the longest unused past it leave at once. */
+  setCostLimit(bytes: number): void {
+    this.costLimitBytes = Math.max(0, bytes);
+    this.evict();
   }
 
   /** Releases the longest unused tiles past the budget. */

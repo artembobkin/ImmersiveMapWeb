@@ -222,8 +222,6 @@ export interface CameraSettings {
    * flattening off lowers this with it.
    */
   readonly maximumZoom: number;
-  /** The zoom the camera flies to when it focuses a marker. */
-  readonly focusedMarkerZoom: number;
   /**
    * How far the camera may rotate away from north, in radians, symmetric
    * around it. Null (the default) leaves rotation unbounded. The cap applies
@@ -339,7 +337,6 @@ export const defaultCameraSettings: CameraSettings = deepFreeze({
   minimumPitch: 0,
   minimumZoom: 0,
   maximumZoom: 20,
-  focusedMarkerZoom: 15.25,
   maximumAbsoluteBearing: null,
   globeBearingLimit: null,
   globeUprightPull: globeUprightPull(),

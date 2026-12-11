@@ -77,8 +77,8 @@ describe("the tile source and the style", () => {
     );
     const plan = planSettingsApplication(previous, next);
     expect(plan.changedDomains).toEqual(new Set(["style"]));
-    expect(plan.actions).toEqual(new Set(["invalidateCaches", "rebuildPreparedData", "rebuildGPUResources", "recreateRenderer"]));
-    expect(plan.requiresRendererRecreation).toBe(true);
+    expect(plan.actions).toEqual(new Set(["invalidateCaches", "rebuildPreparedData"]));
+    expect(plan.requiresRendererRecreation).toBe(false);
   });
 
   /** The colours of the fills, the lines and the buildings are the frame's palette's: a recolour draws from the tiles there are. */
@@ -103,13 +103,18 @@ describe("the tile source and the style", () => {
     expect(planSettingsApplication(previous, translucent).actions).toContain("rebuildPreparedData");
   });
 
-  /** The overview is laid into the tiles by the load pipeline and baked into the prepared tiles: switching it rebuilds both. */
-  test("an overview switch rebuilds the pipeline and the prepared data", () => {
+  /** The overview is laid into the tiles by the load pipeline and baked into the prepared tiles: switching it prepares them again behind the tiles on screen. */
+  test("an overview switch rebuilds the prepared data", () => {
     expect(settings.tiles.overview.isEnabled).toBe(true);
     const plan = planSettingsApplication(settings, settings.overviewTiles({ isEnabled: false }));
     expect(plan.changedDomains).toEqual(new Set(["tiles", "attribution"]));
-    expect(plan.actions).toEqual(new Set(["invalidateCaches", "rebuildPreparedData", "recreateRenderer", "liveApply"]));
-    expect(plan.requiresRendererRecreation).toBe(true);
+    expect(plan.actions).toEqual(new Set(["invalidateCaches", "rebuildPreparedData", "liveApply"]));
+    expect(plan.requiresRendererRecreation).toBe(false);
+    // Another archive prepares the tiles again, and an archive of an overview that is off is nothing.
+    const archive = settings.overviewTiles({ source: { kind: "url", url: "https://example.com/overview.pmtiles" } });
+    expect(planSettingsApplication(settings, archive).actions.has("rebuildPreparedData")).toBe(true);
+    const off = settings.overviewTiles({ isEnabled: false });
+    expect(planSettingsApplication(off, off.overviewTiles({ source: { kind: "url", url: "https://example.com/overview.pmtiles" } })).actions.has("rebuildPreparedData")).toBe(false);
   });
 });
 
@@ -139,13 +144,13 @@ describe("the tile maximum zoom level", () => {
     expect(capped.tileMaximumZoomLevel(null).tiles.coverage.maximumZoomLevel).toBeNull();
   });
 
-  /** The settings a map is built from carry the depth kept for their archive, and a change of it rebuilds the renderer. */
+  /** The settings a map is built from carry the depth kept for their archive, and a change of it prepares the tiles again. */
   test("the settings carry the kept depth and a change rebuilds", () => {
     const value = settings.tileArchive("https://tiles.example.com/planet.pmtiles");
     expect(value.resolvingArchiveDepth(null).tiles.coverage.archiveMaximumZoomLevel).toBeNull();
     const resolved = value.resolvingArchiveDepth(14);
     expect(resolvedMaximumZoomLevel(resolved.tiles.coverage)).toBe(14);
-    expect(planSettingsApplication(value, resolved).requiresRendererRecreation).toBe(true);
+    expect(planSettingsApplication(value, resolved).actions.has("rebuildPreparedData")).toBe(true);
     const margin = planSettingsApplication(resolved, resolved.tileCoverage({ rasterBandMarginShare: 0.5 }));
     expect(margin.actions).toEqual(new Set(["liveApply"]));
   });
@@ -247,7 +252,6 @@ describe("the tile source settings", () => {
     const camera = cameraSettings({
       maximumPitch: 1,
       maximumZoom: 17,
-      focusedMarkerZoom: 14,
       globeBearingLimit: globeBearingLimit(0.5, 4),
       gesturePanTranslationScale: 1,
       worldPanSensitivity: 2,

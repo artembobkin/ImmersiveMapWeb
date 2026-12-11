@@ -2,10 +2,17 @@
 // SPDX-License-Identifier: MIT
 
 import { describe, expect, test } from "vitest";
-import { applyTheme, defaultMapStyle, defaultTheme, nightMapStyle, nightTheme, protomapsBasemapMapStyle, type ProtomapsBasemapMapStyle, themesPrepareAlike } from "../../style/theme.ts";
+import { applyTheme, defaultMapStyle, defaultTheme, protomapsBasemapMapStyle, type ProtomapsBasemapMapStyle, themesPrepareAlike } from "../../style/theme.ts";
 import { TilePalette } from "../../wasm/frame_wasm/frame_wasm.js";
 import { stylesPrepareAlike, themePaletteValues, tilePaletteOf } from "./tile-palette.ts";
 import { TilePaletteLooks, writePaletteRgb } from "./tile-palette-layout.ts";
+import { ImmersiveMapSettings } from "../../configuration/immersive-map-settings.ts";
+import { nightStyleFile } from "../../style-file/presets/night.ts";
+
+/** The night the engine ships, a style file (`nightStyleFile`), and its style and theme. */
+const nightSettings = ImmersiveMapSettings.default.styleFile(nightStyleFile);
+const nightMapStyle = nightSettings.data.mapStyle;
+const nightTheme = nightMapStyle.theme;
 
 const resolved = (mapStyle: ProtomapsBasemapMapStyle, handover = 1, zoom = 12): number[] => {
   const palette = tilePaletteOf(mapStyle);

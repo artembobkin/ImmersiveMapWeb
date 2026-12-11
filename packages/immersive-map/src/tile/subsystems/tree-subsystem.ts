@@ -67,8 +67,9 @@ export class TreeSubsystem implements RenderSubsystem {
     private readonly pipelines: StandingPipelines,
     private readonly frame: StandingFrame,
     private readonly modelStore: TreeModelStore,
-    private readonly settings: TreeSettings,
-    private readonly riseSeconds: number,
+    /** The trees' settings and the rise's seconds, read each frame so a change applies to the open map. */
+    private readonly treeSettings: () => TreeSettings,
+    private readonly riseSeconds: () => number,
     private readonly light: () => SceneLightSettings,
     private readonly palette: () => ImmersiveMapTreePalette,
     private readonly state: () => StandingFrameState,
@@ -84,17 +85,18 @@ export class TreeSubsystem implements RenderSubsystem {
   update(context: FrameContext): void {
     const { placements, renderSurfaceMode, timeSeconds } = this.state();
     const zoom = context.planningZoom;
-    const isRaised = this.settings.isEnabled && renderSurfaceMode === "flat" && zoom >= this.settings.minimumZoom && this.modelStore.mesh !== undefined;
+    const settings = this.treeSettings();
+    const isRaised = settings.isEnabled && renderSurfaceMode === "flat" && zoom >= settings.minimumZoom && this.modelStore.mesh !== undefined;
     const drawn = isRaised ? placements.filter((p) => standingGeometry(p.resident.gpu).trees !== undefined) : [];
     this.rise.advance(
       drawn.map((p) => p.placeIn),
       timeSeconds,
-      this.riseSeconds,
+      this.riseSeconds(),
       squaresOverlap,
     );
     // All of a tile's trees from the full-density zoom, halving with every zoom below it.
-    const share = Math.min(1, 2 ** (zoom - this.settings.fullDensityZoom));
-    this.level = zoom >= this.settings.nearDetailZoom ? 0 : 1;
+    const share = Math.min(1, 2 ** (zoom - settings.fullDensityZoom));
+    this.level = zoom >= settings.nearDetailZoom ? 0 : 1;
     this.items = [];
     const { flatRenderState, projectionView } = this.state();
     const ceiling = standingCeiling(flatRenderState.renderMapSize);

@@ -11,6 +11,7 @@ import { ImmersiveMapSettings } from "../configuration/immersive-map-settings.ts
 import { immersiveMapVersion } from "../version.ts";
 import { StyleFileError, checkStyleFilePatch, decodeStyleFile, diffSettingsData, encodeStyleFile, readStyleFile, styleFileSchema, writeStyleFile } from "./index.ts";
 import type { StyleFilePatch } from "./index.ts";
+import { nightStyleFile } from "./presets/night.ts";
 
 // The core's example (crates/map-style-file/tests/data), which core-sync copies here.
 const exampleFile = new Uint8Array(readFileSync(new URL("./testdata/example.imstyle", import.meta.url)));
@@ -22,7 +23,7 @@ function problemsOf(patch: StyleFilePatch): string[] {
 
 /** Settings far from the defaults in every kind of value the schema has. */
 const varied = ImmersiveMapSettings.default
-  .night()
+  .styleFile(nightStyleFile)
   .shadows({ strength: { 14: 0, 15.5: 0.4 } })
   .groundRelief({ exaggeration: 1.8 })
   .cameraBounds({
@@ -59,7 +60,7 @@ describe("the .imstyle file", () => {
     expect(back.equals(varied)).toBe(true);
     // Over other settings, and with assets.
     const assets = [{ name: "pin.png", mediaType: "image/png", data: new Uint8Array([1, 2, 3]) }];
-    const night = ImmersiveMapSettings.default.night();
+    const night = ImmersiveMapSettings.default.styleFile(nightStyleFile);
     const file = readStyleFile(writeStyleFile(varied, { base: night, assets }), night);
     expect(file.settings.equals(varied)).toBe(true);
     expect(file.assets).toEqual(assets);

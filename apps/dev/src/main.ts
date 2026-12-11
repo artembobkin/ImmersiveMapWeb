@@ -9,7 +9,7 @@
 // tests' pages.
 //   npm run dev        (the address Vite prints)
 
-import { type FrameEvent, ImmersiveMap, ImmersiveMapGeoBounds, ImmersiveMapSettings, ImmersiveMapTileGridController, ImmersiveMapTileID, ImmersiveMapTilesService } from "@artembobkin/immersive-map";
+import { type FrameEvent, ImmersiveMap, ImmersiveMapGeoBounds, ImmersiveMapSettings, ImmersiveMapTileGridController, ImmersiveMapTileID, ImmersiveMapTilesService, nightStyleFile } from "@artembobkin/immersive-map";
 
 const element = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 const input = (id: string): HTMLInputElement => element<HTMLInputElement>(id);
@@ -44,7 +44,7 @@ function settingsOfThePanel(): ImmersiveMapSettings {
     })
     .tileGridSelection({ limit: null, selectableBounds: input("bounds").checked ? gardenRing : null })
     .doubleTapZoom(input("doubleTapZoom").checked);
-  if (input("night").checked) settings = settings.night();
+  if (input("night").checked) settings = settings.styleFile(nightStyleFile);
   if (input("flat").checked) settings = settings.globe({ isEnabled: false });
   settings = settings.modelArchive(input("models").checked ? ImmersiveMapTilesService.modelArchiveURL : null);
   return settings;

@@ -14,7 +14,7 @@
  * ```ts
  * const map = await ImmersiveMap.create({ container, camera: { city: "paris", zoom: 15 } });
  * map.camera.fly(ImmersiveMapCameraPosition.make(48.8584, 2.2945, 16));
- * map.setSettings((settings) => settings.night());
+ * map.setSettings((settings) => settings.styleFile(nightStyleFile));
  * map.onFrame((frame) => console.log(frame.cpuMilliseconds));
  * ```
  *
@@ -264,7 +264,7 @@ export class ImmersiveMap {
 
   /**
    * Applies new settings, a value or a change to the current ones
-   * (`map.setSettings((s) => s.night())`), as the Swift host applies its
+   * (`map.setSettings((s) => s.styleFile(nightStyleFile))`), as the Swift host applies its
    * settings: the planner (`planSettingsApplication`) decides, and the map
    * takes them in place on its next frame, builds its tiles again (the
    * style, the parse, the cache, the overview), or builds its renderer
@@ -289,7 +289,7 @@ export class ImmersiveMap {
     if (this.recreation !== null) return this.recreation;
     const renderer = this.renderer;
     if (renderer === null) return Promise.resolve();
-    const rebuild = resolveSettingsRebuild(renderer.settings, settings, planSettingsApplication(renderer.settings, settings, stylesPrepareAlike), stylesPrepareAlike);
+    const rebuild = resolveSettingsRebuild(renderer.settings, settings, planSettingsApplication(renderer.settings, settings, stylesPrepareAlike));
     switch (rebuild) {
       case "none":
         return Promise.resolve();

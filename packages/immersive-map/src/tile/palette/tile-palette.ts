@@ -83,10 +83,10 @@ export function themePaletteValues(theme: ProtomapsBasemapTheme): Float32Array {
   return values;
 }
 
-/** The core's palette of a style: a built-in style's by its name, a theme's of the app's own from its values. The caller frees it. */
+/** The core's palette of a style: the built-in style's, or a theme's from its values. The caller frees it. */
 export function tilePaletteOf(mapStyle: ProtomapsBasemapMapStyle): TilePalette {
   const style = tileStyleConfig(mapStyle);
-  return style.theme === undefined ? new TilePalette(style.palette === "night") : TilePalette.ofTheme(themePaletteValues(style.theme));
+  return style.theme === undefined ? new TilePalette() : TilePalette.ofTheme(themePaletteValues(style.theme));
 }
 
 /**

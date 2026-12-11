@@ -13,23 +13,24 @@ import { planSettingsApplication } from "./settings-application-planner.ts";
 import type { ImmersiveMapSettingsApplyAction, ImmersiveMapSettingsChangeDomain } from "./settings-application-planner.ts";
 import { ImmersiveMapTilesService } from "./tiles-service.ts";
 import { zoomCurve } from "./zoom-curve.ts";
+import { nightStyleFile } from "../style-file/presets/night.ts";
 
 const settings = ImmersiveMapSettings.default;
 const domains = (...values: ImmersiveMapSettingsChangeDomain[]) => new Set(values);
 const actions = (...values: ImmersiveMapSettingsApplyAction[]) => new Set(values);
 
 describe("planSettingsApplication", () => {
-  /** The archive client, the disk cache and the memory budget are built with the renderer, and the map's own tiles do not depend on the models. */
-  test("a model archive change recreates the renderer and keeps the tiles", () => {
+  /** Another archive or other budgets are another store of the models, made in place, and the map's own tiles do not depend on the models. */
+  test("a model archive change applies live and keeps the tiles", () => {
     const next = settings.modelArchive("https://tiles.example.com/models.pmtiles");
     const plan = planSettingsApplication(settings, next);
     expect(plan.changedDomains).toEqual(domains("modelArchive"));
-    expect(plan.actions).toEqual(actions("recreateRenderer"));
+    expect(plan.actions).toEqual(actions("liveApply"));
 
     const resized = next.edit((draft) => {
       draft.modelArchive.memoryBudgetInBytes = 32 * 1024 * 1024;
     });
-    expect(planSettingsApplication(next, resized).actions).toEqual(actions("recreateRenderer"));
+    expect(planSettingsApplication(next, resized).actions).toEqual(actions("liveApply"));
     expect(planSettingsApplication(next, next).actions.size).toBe(0);
   });
 
@@ -44,8 +45,8 @@ describe("planSettingsApplication", () => {
     expect(value.data.modelArchive.requestHeaders).toEqual({ Authorization: "Bearer x" });
     expect(value.data.modelArchive.memoryBudgetInBytes).toBe(1000);
     expect(value.data.modelArchive.diskCacheSizeInBytes).toBe(2000);
-    // The web port draws no models unless the app names an archive.
-    expect(settings.data.modelArchive.archiveURL).toBeNull();
+    // The hosted archive by default, as in every engine.
+    expect(settings.data.modelArchive.archiveURL).toBe(ImmersiveMapTilesService.modelArchiveURL);
     expect(value.modelArchive(null).data.modelArchive.archiveURL).toBeNull();
 
     const tunedFirst = settings
@@ -53,7 +54,7 @@ describe("planSettingsApplication", () => {
       .modelArchive("https://tiles.example.com/b.pmtiles");
     expect(tunedFirst.data.modelArchive.depthBias).toEqual(zoomCurve(0.02));
     expect(tunedFirst.data.modelArchive.minimumZoom).toBe(15);
-    expect(settings.modelArchive(ImmersiveMapTilesService.modelArchiveURL).modelArchive(null).data.modelArchive).toEqual(modelArchiveSettings());
+    expect(settings.modelArchive(null).modelArchive(ImmersiveMapTilesService.modelArchiveURL).data.modelArchive).toEqual(modelArchiveSettings());
     expect(settings.modelArchive(ImmersiveMapTilesService.modelArchiveURL).data.modelArchive.archiveURL).toBe(ImmersiveMapTilesService.modelArchiveURL);
   });
 
@@ -101,25 +102,27 @@ describe("planSettingsApplication", () => {
     expect(plan.requiresRendererRecreation).toBe(false);
   });
 
-  test("a debug panel switch recreates the renderer for the tile status instrumentation", () => {
+  /** The web map attaches the debug panel's tile status in place. */
+  test("a debug panel switch applies live", () => {
     const plan = planSettingsApplication(settings, settings.debugPanel());
     expect(plan.changedDomains).toEqual(domains("debug"));
-    expect(plan.actions).toEqual(actions("recreateRenderer"));
-    expect(plan.requiresRendererRecreation).toBe(true);
+    expect(plan.actions).toEqual(actions("liveApply"));
   });
 
-  /** With labels off the parser bakes no text, so the switch is a prepared-data change like every other label field. */
-  test("a labels switch rebuilds the prepared data", () => {
-    const plan = planSettingsApplication(settings, settings.labels({ isEnabled: false }));
-    expect(plan.changedDomains).toEqual(domains("labels"));
-    expect(plan.actions).toEqual(actions("invalidateCaches", "rebuildPreparedData", "recreateRenderer"));
-    expect(plan.requiresRendererRecreation).toBe(true);
+  /** Whether the labels show is read every frame: the tiles keep their text. Whether they are prepared with it is baked. */
+  test("the labels' show applies live, their preparation rebuilds the prepared data", () => {
+    const shown = planSettingsApplication(settings, settings.labels({ isEnabled: false }));
+    expect(shown.changedDomains).toEqual(domains("labels"));
+    expect(shown.actions).toEqual(actions("liveApply"));
+    const prepared = planSettingsApplication(settings, settings.labels({ isPrepared: false }));
+    expect(prepared.actions).toEqual(actions("invalidateCaches", "rebuildPreparedData"));
+    expect(planSettingsApplication(settings.labels({ isPrepared: false }), settings).requiresRendererRecreation, "labels prepared again need their atlases").toBe(true);
   });
 
   test("a label fallback policy change rebuilds the prepared data", () => {
     const plan = planSettingsApplication(settings, settings.labelSettings({ fallbackPolicy: "localFirst" }));
     expect(plan.changedDomains).toEqual(domains("labels"));
-    expect(plan.actions).toEqual(actions("invalidateCaches", "rebuildPreparedData", "recreateRenderer"));
+    expect(plan.actions).toEqual(actions("invalidateCaches", "rebuildPreparedData"));
   });
 
   /** The sample count is baked into every pipeline state, so switching MSAA rebuilds the GPU resources and the renderer. */
@@ -152,8 +155,8 @@ describe("planSettingsApplication", () => {
     );
     const plan = planSettingsApplication(previous, next);
     expect(plan.changedDomains).toEqual(domains("style"));
-    expect(plan.actions).toEqual(actions("invalidateCaches", "rebuildPreparedData", "rebuildGPUResources", "recreateRenderer"));
-    expect(plan.requiresRendererRecreation).toBe(true);
+    expect(plan.actions).toEqual(actions("invalidateCaches", "rebuildPreparedData"));
+    expect(plan.requiresRendererRecreation).toBe(false);
   });
 
   /** The theme's values drawn at frame time are baked into nothing: a change of them applies live. */
@@ -210,8 +213,8 @@ describe("planSettingsApplication", () => {
     expect(plan.requiresRendererRecreation).toBe(false);
   });
 
-  /** The zooms the models and their levels of detail show from are read each frame, as the bias is; the archive and its budgets are built with the renderer. */
-  test("a change of the models' zooms applies live, a change of the archive's budget does not", () => {
+  /** The zooms the models and their levels of detail show from are read each frame, as the bias is, and the budget trims the store in place. */
+  test("a change of the models' zooms or the archive's budget applies live", () => {
     const previous = settings.modelArchive("https://tiles.example.com/models.pmtiles");
     expect(previous.data.modelArchive).toMatchObject({ minimumZoom: 14, mediumDetailZoom: 15, highDetailZoom: 16, detailSwitchMargin: 0.15 });
     const zooms = planSettingsApplication(previous, previous.modelArchiveSettings({ minimumZoom: 13, mediumDetailZoom: 14.5, highDetailZoom: 16, detailSwitchMargin: 0 }));
@@ -219,7 +222,7 @@ describe("planSettingsApplication", () => {
     expect(zooms.actions).toEqual(actions("liveApply"));
     expect(zooms.requiresRendererRecreation).toBe(false);
     const budget = planSettingsApplication(previous, previous.modelArchiveSettings({ highDetailZoom: 17, memoryBudgetInBytes: 1000 }));
-    expect(budget.requiresRendererRecreation).toBe(true);
+    expect(budget.actions).toEqual(actions("liveApply"));
   });
 
   /** The transparent space is a per-frame uniform and a pass-plan flag. */
@@ -229,10 +232,10 @@ describe("planSettingsApplication", () => {
     expect(plan.requiresRendererRecreation).toBe(false);
   });
 
-  /** The raster sampler is built with the renderer, and the prepared tiles do not depend on it. */
-  test("a rasterization change recreates the renderer and keeps the caches", () => {
+  /** The raster tiles' draws compile again for the new sampling in place, and the prepared tiles do not depend on it. */
+  test("a rasterization change applies live and keeps the caches", () => {
     const plan = planSettingsApplication(settings, settings.tileRasterization({ maximumAnisotropy: 4 }));
-    expect(plan.requiresRendererRecreation).toBe(true);
+    expect(plan.actions).toEqual(actions("liveApply"));
     expect(plan.actions.has("invalidateCaches")).toBe(false);
     expect(plan.actions.has("rebuildPreparedData")).toBe(false);
   });
@@ -252,32 +255,30 @@ describe("planSettingsApplication", () => {
     const plan = planSettingsApplication(settings, next);
     expect(plan.actions.has("rebuildPreparedData")).toBe(true);
     expect(plan.actions.has("invalidateCaches")).toBe(true);
-    expect(plan.requiresRendererRecreation).toBe(true);
+    expect(plan.requiresRendererRecreation).toBe(false);
   });
 
   /** The change of palette re-prepares the tiles, as any change of style, and the air applies live with it. */
   test("the night is a style change", () => {
-    const plan = planSettingsApplication(settings, settings.night());
+    const plan = planSettingsApplication(settings, settings.styleFile(nightStyleFile));
     expect(plan.changedDomains.has("style")).toBe(true);
     expect(plan.actions.has("rebuildPreparedData")).toBe(true);
   });
 
-  test("the starfield and the pins rebuild the GPU resources", () => {
+  /** The stars are made again and the pins drawn by a new renderer in place. */
+  test("the starfield and the pins apply live", () => {
     const stars = settings.edit((draft) => {
       draft.scene.starfield.starCount = 10;
     });
-    expect(planSettingsApplication(settings, stars).actions).toEqual(actions("rebuildGPUResources", "recreateRenderer"));
-    expect(planSettingsApplication(settings, settings.pinSettings({ sizeScale: 2 })).actions).toEqual(
-      actions("rebuildGPUResources", "recreateRenderer"),
-    );
+    expect(planSettingsApplication(settings, stars).actions).toEqual(actions("liveApply"));
+    expect(planSettingsApplication(settings, settings.pinSettings({ sizeScale: 2 })).actions).toEqual(actions("liveApply"));
   });
 
+  /** The tile workers and the loader are made again behind the tiles on screen. */
   test("the network, the cache and the parse invalidate the caches", () => {
-    expect(planSettingsApplication(settings, settings.tileArchive("https://tiles.example.com/a.pmtiles")).actions).toEqual(
-      actions("invalidateCaches", "recreateRenderer"),
-    );
+    expect(planSettingsApplication(settings, settings.tileArchive("https://tiles.example.com/a.pmtiles")).actions).toEqual(actions("invalidateCaches"));
     expect(planSettingsApplication(settings, settings.tileParsing({ maximumConcurrentParses: 2 })).actions).toEqual(
-      actions("invalidateCaches", "rebuildPreparedData", "recreateRenderer"),
+      actions("invalidateCaches", "rebuildPreparedData"),
     );
   });
 });

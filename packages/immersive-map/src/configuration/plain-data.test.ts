@@ -9,9 +9,10 @@ import { describe, expect, test } from "vitest";
 import { ImmersiveMapSettings } from "./immersive-map-settings.ts";
 import { PinShape } from "./pin-shape.ts";
 import { planSettingsApplication } from "./settings-application-planner.ts";
+import { nightStyleFile } from "../style-file/presets/night.ts";
 
 const tuned = ImmersiveMapSettings.default
-  .night()
+  .styleFile(nightStyleFile)
   .shadows({ strength: 0.6 })
   .groundRelief({ isEnabled: true })
   .modelArchiveSettings({ depthBias: { 14: 0.08, 15.5: 0.01 } })
@@ -42,7 +43,7 @@ describe("the settings as plain data", () => {
 
   test("a modifier leaves the settings it came from untouched", () => {
     const before = structuredClone(ImmersiveMapSettings.default.data);
-    ImmersiveMapSettings.default.shadows({ isEnabled: false }).night().trees({ isEnabled: false });
+    ImmersiveMapSettings.default.shadows({ isEnabled: false }).styleFile(nightStyleFile).trees({ isEnabled: false });
     expect(ImmersiveMapSettings.default.data).toEqual(before);
   });
 });

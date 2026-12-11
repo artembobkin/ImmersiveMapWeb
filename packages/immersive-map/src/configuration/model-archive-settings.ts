@@ -58,12 +58,9 @@ export function clampedModelDepthBias(curve: ZoomCurveInput): ImmersiveMapZoomCu
 export interface ModelArchiveSettings {
   /**
    * The archive, over HTTP(S) range requests. A query string is sent as
-   * written, so a key can live there. Null by default: the web map draws no
-   * models unless the app names an archive, for example the hosted one
-   * (`ImmersiveMapTilesService.modelArchiveURL`). The Swift engine reads the
-   * hosted archive by default. The web port leaves it off for now because
-   * the hosted Kremlin tile alone takes the GPU frame past its budget at
-   * zoom 14.
+   * written, so a key can live there. The hosted archive by default
+   * (`ImmersiveMapTilesService.modelArchiveURL`), as in every engine. Null
+   * draws no models.
    */
   readonly archiveURL: string | null;
   /** HTTP header fields added to every archive request, for credentials that travel as headers. */
@@ -129,7 +126,7 @@ export interface ModelArchiveSettings {
 }
 
 export const defaultModelArchiveSettings: ModelArchiveSettings = deepFreeze({
-  archiveURL: null,
+  archiveURL: ImmersiveMapTilesService.modelArchiveURL,
   requestHeaders: {},
   memoryBudgetInBytes: defaultModelMemoryBudgetInBytes,
   diskCacheSizeInBytes: defaultModelDiskCacheSizeInBytes,
@@ -157,20 +154,3 @@ export function modelDepthBias(archive: ModelArchiveSettings, zoom: number): num
   return clampedDepthBiasValue(zoomCurveValue(archive.depthBias, zoom));
 }
 
-/**
- * `settings` drawing as `other` does: its bias and its zooms, which a frame
- * reads from the settings.
- */
-export function modelArchiveWithDrawingOf(settings: ModelArchiveSettings, other: ModelArchiveSettings): ModelArchiveSettings {
-  return { ...settings, depthBias: other.depthBias, minimumZoom: other.minimumZoom, mediumDetailZoom: other.mediumDetailZoom, highDetailZoom: other.highDetailZoom, detailSwitchMargin: other.detailSwitchMargin };
-}
-
-/**
- * Whether two model archive settings differ in how the models draw alone,
- * the bias and the zooms: what tells a change of those, applied live, from
- * a change of the archive or its budgets, which rebuilds the renderer
- * (`planSettingsApplication`).
- */
-export function modelArchivesDifferInDrawingAlone(a: ModelArchiveSettings, b: ModelArchiveSettings): boolean {
-  return deepEqual(modelArchiveWithDrawingOf(a, b), b);
-}

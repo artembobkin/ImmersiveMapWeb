@@ -8,10 +8,11 @@
 // modifier of `NightThemeTests`.
 
 import { describe, expect, test } from "vitest";
-import { defaultMapStyle, nightMapStyle, nightTheme } from "../style/theme.ts";
+import { defaultMapStyle } from "../style/theme.ts";
 import { ImmersiveMapSettings } from "./immersive-map-settings.ts";
-import { fogSettings, nightFogSettings } from "./scene-settings.ts";
+import { fogSettings } from "./scene-settings.ts";
 import { zoomCurve } from "./zoom-curve.ts";
+import { nightStyleFile } from "../style-file/presets/night.ts";
 
 const settings = ImmersiveMapSettings.default;
 
@@ -187,18 +188,18 @@ describe("the raster tiles' modifier", () => {
 });
 
 describe("the night", () => {
-  /** One modifier sets the palette and the air, and takes both back. */
-  test("the night modifier sets the palette and the air", () => {
-    const night = settings.night();
-    expect(night.data.mapStyle).toEqual(nightMapStyle);
-    expect(night.data.mapStyle.theme).toEqual(nightTheme);
-    expect(night.scene.fog).toEqual(nightFogSettings);
+  /** The one file the engine ships sets the palette and the air, and nothing else. */
+  test("the night's file sets the palette and the air", () => {
+    const night = settings.styleFile(nightStyleFile);
+    expect(night.data.mapStyle).not.toEqual(defaultMapStyle);
+    expect(night.scene.fog).toEqual(fogSettings({ skyColor: [0.03, 0.05, 0.11], horizonColor: [0.09, 0.12, 0.22] }));
     expect(night.scene.groundFog.color).toBeNull();
-    expect(night.scene.fog.skyColor[2]).toBeLessThan(0.2);
-
-    const day = night.night(false);
-    expect(day.data.mapStyle).toEqual(defaultMapStyle);
-    expect(day.scene.fog).toEqual(fogSettings());
+    expect(night.data.mapStyle.theme.layers.trees.palette.trunkColor).toEqual([0.14, 0.12, 0.11]);
+    const rest = night.edit((draft) => {
+      draft.mapStyle = structuredClone(settings.data.mapStyle) as typeof draft.mapStyle;
+      draft.scene.fog = structuredClone(settings.data.scene.fog) as typeof draft.scene.fog;
+    });
+    expect(rest.equals(settings), "and nothing else").toBe(true);
   });
 
   test("the trees' modifier keeps the count at zero and up", () => {

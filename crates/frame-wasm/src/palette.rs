@@ -37,7 +37,6 @@ const LAYER_COLORS: &[(&str, LayerColor)] = &[
     ("ice", |l| &mut l.ice),
     ("sand", |l| &mut l.sand),
     ("wetland", |l| &mut l.wetland),
-    ("park", |l| &mut l.park),
     ("residential", |l| &mut l.residential),
     ("industrial", |l| &mut l.industrial),
     ("boundary", |l| &mut l.boundary),
@@ -51,7 +50,6 @@ const LAYER_COLORS: &[(&str, LayerColor)] = &[
     ("roads.service", |l| &mut l.roads.service),
     ("roads.path", |l| &mut l.roads.path),
     ("roads.rail", |l| &mut l.roads.rail),
-    ("roads.casing", |l| &mut l.roads.casing),
     ("roads.marking", |l| &mut l.roads.marking),
     ("biomes.tropicalMoistForest", |l| &mut l.biomes.tropical_moist_forest),
     ("biomes.tropicalDryForest", |l| &mut l.biomes.tropical_dry_forest),
@@ -221,10 +219,12 @@ pub struct TilePalette {
 
 #[wasm_bindgen]
 impl TilePalette {
-    /// The palette of a built-in style: the night's, or the day's.
+    /// The palette of the built-in style. Any other theme, a style file's
+    /// look included, is sent as its values (`of_theme`).
     #[wasm_bindgen(constructor)]
-    pub fn new(night: bool) -> TilePalette {
-        let theme = if night { ProtomapsBasemapTheme::night() } else { ProtomapsBasemapTheme::default() };
+    #[allow(clippy::new_without_default)]
+    pub fn new() -> TilePalette {
+        let theme = ProtomapsBasemapTheme::default();
         // The theme's palette alone, not the style's rules (`AnyMapStyle`):
         // the module carries none of the parsing.
         TilePalette { palette: BasemapColor::palette(&theme) }
@@ -329,14 +329,11 @@ mod tests {
 
     #[test]
     fn a_theme_sent_as_its_values_is_its_palette() {
-        for theme in [ProtomapsBasemapTheme::default(), ProtomapsBasemapTheme::night()] {
-            let values = values_of(&theme);
-            assert_eq!(BasemapColor::palette(&theme_of(&values).unwrap()), BasemapColor::palette(&theme));
-        }
-        let night = TilePalette::new(true);
-        assert_eq!(night.resolve(0.5, 3.0), BasemapColor::palette(&ProtomapsBasemapTheme::night()).resolve_frame(0.5, 3.0));
-        let day = TilePalette::new(false);
-        assert_eq!(night.color_count(), day.color_count(), "every style names the same colours");
+        let theme = ProtomapsBasemapTheme::default();
+        let values = values_of(&theme);
+        assert_eq!(BasemapColor::palette(&theme_of(&values).unwrap()), BasemapColor::palette(&theme));
+        let day = TilePalette::new();
+        assert_eq!(day.resolve(0.5, 3.0), BasemapColor::palette(&theme).resolve_frame(0.5, 3.0));
         assert_eq!(day.resolve(1.0, 10.0).len(), day.color_count() as usize * 4);
     }
 

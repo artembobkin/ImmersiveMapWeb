@@ -140,24 +140,6 @@ export const defaultPoiCategoryColors: PoiCategoryColors = deepFreeze({
   worship: [0.55, 0.45, 0.22],
 });
 
-/** The plates with `change` applied to each, the way a theme sinks them into a night. */
-export function mapPoiCategoryColors(colors: PoiCategoryColors, change: (color: Rgb) => Rgb): PoiCategoryColors {
-  return deepFreeze({
-    food: change(colors.food),
-    coffee: change(colors.coffee),
-    bar: change(colors.bar),
-    shop: change(colors.shop),
-    hotel: change(colors.hotel),
-    health: change(colors.health),
-    education: change(colors.education),
-    culture: change(colors.culture),
-    leisure: change(colors.leisure),
-    transport: change(colors.transport),
-    civic: change(colors.civic),
-    worship: change(colors.worship),
-  });
-}
-
 export interface LabelStyles {
   readonly city: LabelAppearance;
   readonly town: LabelAppearance;
@@ -463,7 +445,7 @@ export const roadClasses: readonly RoadClass[] = Object.freeze([
   "other",
 ]);
 
-/** One colour per road class, plus the rail, the casing and the paint on the asphalt. */
+/** One colour per road class, plus the rail and the paint on the asphalt. */
 export interface RoadLayerStyles {
   readonly motorway: Rgba;
   readonly trunk: Rgba;
@@ -474,7 +456,6 @@ export interface RoadLayerStyles {
   readonly service: Rgba;
   readonly path: Rgba;
   readonly rail: Rgba;
-  readonly casing: Rgba;
   /**
    * The paint on the asphalt: the arrows of a one-way street. Fully opaque,
    * since two overlapping quads of a translucent colour composite twice and
@@ -510,7 +491,6 @@ export const defaultRoadLayerStyles: RoadLayerStyles = deepFreeze({
   // park.
   path: [0.898, 0.871, 0.812, 1.0],
   rail: [0.741, 0.741, 0.765, 1.0],
-  casing: [0.718, 0.725, 0.735, 1.0],
   marking: defaultRoadMarking,
 });
 
@@ -951,15 +931,6 @@ export const ImmersiveMapTreePalette = Object.freeze({
     crownShadeColor: [0.4, 0.63, 0.36],
     trunkColor: [0.48, 0.36, 0.25],
   }),
-  /**
-   * The night's trees, for the night palette (`nightTheme`): the crown a dim
-   * green over the night's wood, the trunk nearly lost in the dark.
-   */
-  night: deepFreeze<ImmersiveMapTreePalette>({
-    crownColor: [0.17, 0.3, 0.22],
-    crownShadeColor: [0.08, 0.16, 0.13],
-    trunkColor: [0.14, 0.12, 0.11],
-  }),
 });
 
 /**
@@ -1002,7 +973,6 @@ export interface LayerStyles {
   readonly ice: Rgba;
   readonly sand: Rgba;
   readonly wetland: Rgba;
-  readonly park: Rgba;
   readonly residential: Rgba;
   readonly industrial: Rgba;
   readonly boundary: Rgba;
@@ -1046,7 +1016,6 @@ export const defaultLayerStyles: LayerStyles = deepFreeze({
   // made whole regions read as desaturated. A muted green reads as the
   // vegetation it is.
   wetland: [0.741, 0.855, 0.698, 1.0],
-  park: [0.757, 0.886, 0.643, 1.0],
   // The built-up tints sit a hair under the ground: enough that a city reads
   // as a city over a region view, not enough to grey the streets.
   residential: [0.961, 0.945, 0.914, 1.0],
@@ -1545,7 +1514,7 @@ export interface ProtomapsBasemapTheme {
    * a name on the globe's view, the unroll into the plane included, come
    * from here and the plane's from `labels`, handed over with the globe's
    * air at the end of the unroll. The size, the weight, the halo's width and
-   * the opacity are always those of `labels`. The night palette sets the
+   * the opacity are always those of `labels`. The night (`nightStyleFile`) sets the
    * day's here, with `globeLayers`. Baked into the prepared tiles, so a
    * change re-parses them.
    */
@@ -1556,7 +1525,7 @@ export interface ProtomapsBasemapTheme {
    * The palette the globe wears, null for `layers`: the ground of the
    * globe's view, the unroll into the plane included, takes its colours
    * from here and the plane from `layers`, handed over with the globe's air
-   * at the end of the unroll. The night palette sets the day's here, so the
+   * at the end of the unroll. The night (`nightStyleFile`) sets the day's here, so the
    * planet keeps its daylight and its sun while the map in it is dark. The
    * caps past the poles follow it. Baked into the prepared tiles, so a
    * change re-parses them.
@@ -1708,142 +1677,6 @@ export function themesPrepareAlikeButPalette(a: ProtomapsBasemapTheme, b: Protom
   return deepEqual(preparedPart(a, "none"), preparedPart(b, "none"));
 }
 
-// MARK: The night
-
-/**
- * The night palette: the same map in the dark, the land a deep blue-grey,
- * the water a deep navy, the greens and the fields of the day's palette and
- * the biomes of the globe sunk into the night at a fifth of their light with
- * a blue cast, the roads a warm grey over the dark land and the overview's
- * highways an amber net, the buildings a shade above the land, and every
- * label a light grey on a black halo, graded as the day's greys are, never
- * white: a white name on a dark map reads as a lamp. The slopes shade by
- * the moon: a deeper shadow and a cool, faint highlight. Every plate keeps
- * its colour, sunk to the night's light: the route signs their countries'
- * colours and the POI icons their categories', since a white or a bright
- * plate is a lamp on a dark map. The road metrics and the label visibility
- * are the day's.
- *
- * The globe is the day's: the night is the map's, not the planet's, so the
- * ground of the globe's view wears the day's palette (`globeLayers`) and its
- * names the day's lettering (`globeLabels`) under the globe's own sun, and
- * the night comes in with the plane's air at the end of the unroll, with
- * the sky, the fog and the asphalt of the roads.
- *
- * The map's air, the sky, the horizon and the ground fog, is a setting
- * rather than a theme (`nightFogSettings`), so the map of a night goes on
- * with `ImmersiveMapSettings.night()`, which sets both, or with
- * `.mapStyle(nightMapStyle)` and `.fogSettings(nightFogSettings)` one by
- * one.
- */
-export const nightTheme: ProtomapsBasemapTheme = (() => {
-  /** The day's tone sunk into the night: a fifth of its light with a blue cast, so a forest stays a greener dark than a field. */
-  const sunk = (color: Rgba): Rgba => [color[0] * 0.22 + 0.03, color[1] * 0.22 + 0.04, color[2] * 0.22 + 0.07, color[3]];
-  /**
-   * A plate in the night's light: half its day's light with a blue cast, so
-   * a white plate is a grey one and a red plate a dark red, its hue kept.
-   */
-  const sunkPlate = (color: Rgb): Rgb => [color[0] * 0.5 + 0.02, color[1] * 0.5 + 0.03, color[2] * 0.5 + 0.05];
-  const scaled = (color: Rgb, factor: number): Rgb => [color[0] * factor, color[1] * factor, color[2] * factor];
-  /**
-   * A route sign in the night's light: the plate, its edge and its band
-   * sunk, the edge a step further so it does not ring the plate, and a light
-   * number dimmed to a grey, a dark one as it is.
-   */
-  const sunkSign = (sign: RouteShieldAppearance): RouteShieldAppearance => {
-    const number = (color: Rgb): Rgb => (color[0] + color[1] + color[2] > 1.5 ? scaled(color, 0.74) : color);
-    return {
-      ...sign,
-      fillColor: sunkPlate(sign.fillColor),
-      borderColor: scaled(sunkPlate(sign.borderColor), 0.85),
-      headerColor: sign.headerColor === null ? null : sunkPlate(sign.headerColor),
-      textColor: number(sign.textColor),
-    };
-  };
-
-  return applyTheme(defaultTheme, (theme) => {
-    const layers = theme.layers;
-    layers.land = [0.09, 0.1, 0.13, 1];
-    layers.water = [0.04, 0.09, 0.2, 1];
-    layers.wood = [0.06, 0.14, 0.11, 1];
-    layers.grass = [0.08, 0.16, 0.12, 1];
-    layers.farmland = [0.1, 0.14, 0.1, 1];
-    layers.wetland = [0.07, 0.14, 0.13, 1];
-    layers.sand = [0.16, 0.15, 0.13, 1];
-    layers.ice = [0.3, 0.32, 0.36, 1];
-    layers.park = [0.08, 0.17, 0.13, 1];
-    layers.residential = [0.12, 0.12, 0.15, 1];
-    layers.industrial = [0.14, 0.13, 0.15, 1];
-    layers.aeroway = [0.16, 0.16, 0.19, 1];
-    layers.boundary = [0.58, 0.36, 0.78, 0.9];
-    const base: [number, number, number, number] = [0.42, 0.4, 0.36, 1];
-    const minor: [number, number, number, number] = [0.24, 0.24, 0.28, 1];
-    layers.roads = {
-      motorway: [...base],
-      trunk: [...base],
-      primary: [...base],
-      secondary: [...minor],
-      tertiary: [...minor],
-      minor: [...minor],
-      service: [...minor],
-      path: [...minor],
-      rail: [...minor],
-      casing: [0.06, 0.06, 0.08, 0.95],
-      marking: [0.55, 0.53, 0.48, 1],
-    };
-    // The globe's overview in the dark: every biome and cover tone sunk
-    // from the day's, so the continents keep their climates in the night,
-    // and the highways an amber net.
-    for (const key of biomeColorKeys) {
-      layers.biomes[key] = [...sunk(defaultBiomeStyles[key])];
-    }
-    layers.overviewRoads.major = [0.72, 0.58, 0.26, 1];
-    layers.overviewRoads.minor = [0.42, 0.39, 0.3, 1];
-    layers.trees.palette = structuredClone(ImmersiveMapTreePalette.night) as DeepMutable<ImmersiveMapTreePalette>;
-
-    theme.globeLayers = structuredClone(defaultLayerStyles) as DeepMutable<LayerStyles>;
-    theme.globeLabels = structuredClone(defaultLabelStyles) as DeepMutable<LabelStyles>;
-
-    theme.routeShields.rules = theme.routeShields.rules.map((rule) => ({
-      network: rule.network,
-      appearance: rule.appearance === null ? null : (structuredClone(sunkSign(rule.appearance)) as DeepMutable<RouteShieldAppearance>),
-    }));
-    theme.routeShields.fallback =
-      theme.routeShields.fallback === null
-        ? null
-        : (structuredClone(sunkSign(theme.routeShields.fallback)) as DeepMutable<RouteShieldAppearance>);
-
-    theme.features.buildingFillColor = [0.18, 0.19, 0.23, 1];
-
-    // The day's greys mirrored into the dark, graded as the day's are: the
-    // cities the lightest, the villages and the lettering of the lands a
-    // step dimmer, none of them white. A white name on a dark map reads as
-    // a lamp, not as ink.
-    const stroke: [number, number, number] = [0.02, 0.03, 0.06];
-    const fills: readonly (readonly [Exclude<keyof LabelStyles, "poiCategories" | "addressFillColor">, [number, number, number]])[] = [
-      ["city", [0.84, 0.86, 0.92]],
-      ["town", [0.74, 0.77, 0.84]],
-      ["district", [0.6, 0.63, 0.71]],
-      ["country", [0.66, 0.68, 0.78]],
-      ["region", [0.6, 0.62, 0.72]],
-      ["poi", [0.62, 0.65, 0.73]],
-      ["road", [0.6, 0.62, 0.68]],
-      ["water", [0.42, 0.58, 0.84]],
-    ];
-    for (const [key, fill] of fills) {
-      theme.labels[key].fillColor = fill;
-      theme.labels[key].strokeColor = [...stroke];
-    }
-    // The POI plates in their categories' colours, sunk.
-    theme.labels.poiCategories = structuredClone(
-      mapPoiCategoryColors(theme.labels.poiCategories, sunkPlate),
-    ) as DeepMutable<PoiCategoryColors>;
-
-    theme.hillshade.shadowColor = [0.0, 0.01, 0.04, 0.45];
-    theme.hillshade.highlightColor = [0.55, 0.65, 0.95, 0.12];
-  });
-})();
-
 // MARK: The style
 
 /**
@@ -1864,5 +1697,3 @@ export function protomapsBasemapMapStyle(theme: ProtomapsBasemapTheme = defaultT
 /** The built-in look, unchanged. */
 export const defaultMapStyle: ProtomapsBasemapMapStyle = protomapsBasemapMapStyle(defaultTheme);
 
-/** The built-in style in the night palette (`nightTheme`). */
-export const nightMapStyle: ProtomapsBasemapMapStyle = protomapsBasemapMapStyle(nightTheme);

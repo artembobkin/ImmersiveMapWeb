@@ -210,7 +210,6 @@ describe("BaseLabelPrepare", () => {
   // same perceived size.
   test("the collision grid cell is expressed in points", () => {
     expect(defaultLabelSettings.base.gridCellSizePoints).toBe(16);
-    expect(defaultLabelSettings.road.gridCellSizePoints).toBe(16);
   });
 
   test("a placement that draws no labels offers none", () => {

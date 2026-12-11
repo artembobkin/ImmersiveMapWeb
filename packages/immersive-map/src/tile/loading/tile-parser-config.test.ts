@@ -8,6 +8,7 @@ import { describe, expect, test } from "vitest";
 import { ImmersiveMapSettings } from "../../configuration/immersive-map-settings.ts";
 import { applyTheme, defaultTheme, protomapsBasemapMapStyle } from "../../style/theme.ts";
 import { labelAtlasGlyphs, preparedTileCacheNamespace, tileParseOptionsConfig, tileParserConfig } from "./tile-parser-config.ts";
+import { nightStyleFile } from "../../style-file/presets/night.ts";
 
 const archive = "https://tiles.example.com/planet.pmtiles";
 
@@ -45,13 +46,11 @@ describe("tileParseOptionsConfig", () => {
 });
 
 describe("tileParserConfig", () => {
-  test("the built-in styles go by their palette, with no theme", () => {
+  test("the built-in style goes with no theme, and a look of a style file by its theme", () => {
     const day = tileParserConfig(ImmersiveMapSettings.default, []);
-    expect(day.palette).toBe("light");
     expect(day.theme).toBeUndefined();
-    const night = tileParserConfig(ImmersiveMapSettings.default.night(), []);
-    expect(night.palette).toBe("night");
-    expect(night.theme).toBeUndefined();
+    const night = tileParserConfig(ImmersiveMapSettings.default.styleFile(nightStyleFile), []);
+    expect(night.theme).toEqual(ImmersiveMapSettings.default.styleFile(nightStyleFile).data.mapStyle.theme);
   });
 
   test("a theme of the app's own is sent whole", () => {
@@ -94,7 +93,7 @@ describe("preparedTileCacheNamespace", () => {
     const base = namespace(settings);
     expect(namespace(settings, "https://tiles.example.com/other.pmtiles")).not.toBe(base);
     expect(namespace(settings.labelSettings({ language: "fr" }))).not.toBe(base);
-    expect(namespace(settings.night())).not.toBe(base);
+    expect(namespace(settings.styleFile(nightStyleFile))).not.toBe(base);
     expect(namespace(settings, archive, [65])).not.toBe(base);
     expect(namespace(settings.overviewTiles({ isEnabled: false }))).not.toBe(base);
   });

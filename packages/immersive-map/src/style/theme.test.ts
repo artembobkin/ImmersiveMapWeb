@@ -15,13 +15,18 @@ import {
   defaultLabelStyles,
   defaultTheme,
   labelOpacityFrame,
-  nightTheme,
   routeShieldAppearance,
   themeBaseColors,
   themesPrepareAlike,
   treeFillStyle,
 } from "./theme.ts";
 import { zoomCurve } from "../configuration/zoom-curve.ts";
+import { ImmersiveMapSettings } from "../configuration/immersive-map-settings.ts";
+import { nightStyleFile } from "../style-file/presets/night.ts";
+
+/** The night the engine ships, a style file (`nightStyleFile`), and its style and theme. */
+const nightSettings = ImmersiveMapSettings.default.styleFile(nightStyleFile);
+const nightTheme = nightSettings.data.mapStyle.theme;
 
 describe("the night palette", () => {
   /** The night is its own palette, baked into its own tiles: a dark land and water, light grey labels, the biomes sunk. */

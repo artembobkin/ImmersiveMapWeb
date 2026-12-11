@@ -189,26 +189,6 @@ export function resolvedLabelGlyphs(glyphs: LabelGlyphs): LabelGlyphs {
  */
 export type LabelFallbackPolicy = "international" | "localFirst";
 
-/** The deepest camera zooms the settlements' names show at. */
-export interface SettlementVisibilitySettings {
-  readonly capitalMaximumZoom: number;
-  readonly cityMaximumZoom: number;
-  readonly smallSettlementMaximumZoom: number;
-}
-
-export const defaultSettlementVisibilitySettings: SettlementVisibilitySettings = Object.freeze({
-  capitalMaximumZoom: 12,
-  cityMaximumZoom: 12,
-  smallSettlementMaximumZoom: 12,
-});
-
-export interface LandmarkSettings {
-  /** The camera zoom the landmarks' names show from. 15 by default. */
-  readonly minimumZoom: number;
-}
-
-export const defaultLandmarkSettings: LandmarkSettings = Object.freeze({ minimumZoom: 15 });
-
 export interface LabelBaseSettings {
   /**
    * Collision grid cell in layout points. In points rather than device
@@ -262,8 +242,6 @@ export const defaultLabelBaseSettings: LabelBaseSettings = Object.freeze({
 });
 
 export interface LabelRoadSettings {
-  /** Collision grid cell in layout points, as for `LabelBaseSettings`. 16 by default. */
-  readonly gridCellSizePoints: number;
   /** The sharpest turn a road name's letters take from one to the next, in radians. A sixth of a half turn by default. */
   readonly maxGlyphTurnRadians: number;
   /**
@@ -281,40 +259,47 @@ export interface LabelRoadSettings {
 }
 
 export const defaultLabelRoadSettings: LabelRoadSettings = Object.freeze({
-  gridCellSizePoints: 16,
   maxGlyphTurnRadians: Math.PI / 6,
   hidesBehindBuildingsFromZoom: 16,
 });
 
 export interface LabelSettings {
   /**
-   * Whether the map has labels at all: place names, points of interest and
-   * road names alike. Off, the parser bakes no text into the prepared tiles
-   * (no name resolution, no shaping, no glyph runs on the GPU), and with
-   * nothing to place the label layer and the per-frame placement and
-   * collision work behind it are skipped. Baked at parse time: toggling
-   * re-parses the tiles, like any other label setting. On by default.
+   * Whether the labels show: place names, points of interest, house numbers
+   * and road names alike. Off, they fade out and the per-frame placement
+   * and collision work behind them stops, while the tiles keep their text,
+   * so on brings the labels back in place. Read every frame: a change
+   * prepares no tile again and keeps the renderer. A map that never shows
+   * a label turns `isPrepared` off instead. On by default.
    */
   readonly isEnabled: boolean;
+  /**
+   * Whether the tiles are prepared with their labels. Off, the parser bakes
+   * no text into the prepared tiles (no name resolution, no shaping, no
+   * glyph runs on the GPU) and the map loads no label atlas, so it has no
+   * labels whatever `isEnabled` says, and loads its tiles for less. Turn it
+   * off for a map that never shows a label, and leave it on where the
+   * labels are only hidden for a while. Baked at parse time: a change
+   * prepares the tiles again, like any other label setting but `isEnabled`.
+   * On by default.
+   */
+  readonly isPrepared: boolean;
   /** English by default. */
   readonly language: LabelLanguage;
   /** Where the text's glyphs come from. The system's fonts by default. */
   readonly glyphs: LabelGlyphs;
   /** International by default. */
   readonly fallbackPolicy: LabelFallbackPolicy;
-  readonly settlementVisibility: SettlementVisibilitySettings;
-  readonly landmarks: LandmarkSettings;
   readonly base: LabelBaseSettings;
   readonly road: LabelRoadSettings;
 }
 
 export const defaultLabelSettings: LabelSettings = deepFreeze({
   isEnabled: true,
+  isPrepared: true,
   language: LabelLanguage.english,
   glyphs: "system",
   fallbackPolicy: "international",
-  settlementVisibility: defaultSettlementVisibilitySettings,
-  landmarks: defaultLandmarkSettings,
   base: defaultLabelBaseSettings,
   road: defaultLabelRoadSettings,
 });

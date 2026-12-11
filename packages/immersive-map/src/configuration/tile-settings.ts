@@ -595,6 +595,23 @@ export function rasterizationSettings(options: Options<RasterizationSettings> = 
  * cover, which the built-in style paints and draws the land cover over
  * (`BiomeStyles` of the theme, where the zooms are set).
  */
+/**
+ * The archive of the overview's layers (`OverviewSettings.source`), in the
+ * style file's shape:
+ * - `builtIn`: the one the engine ships, the biomes of RESOLVE Ecoregions
+ *   2017, the lakes and the Natural Earth roads, credited on the badge;
+ * - `asset`: an archive a style file carries, by its name in the file. The
+ *   map finds its bytes among the assets of the style files read in the
+ *   page (`ImmersiveMapStyleFileAssets`);
+ * - `url`: an archive at a URL, read over HTTP range requests.
+ * An archive of another data credits itself: the badge names RESOLVE only
+ * for the engine's own.
+ */
+export type ImmersiveMapOverviewSource =
+  | { readonly kind: "builtIn" }
+  | { readonly kind: "asset"; readonly name: string }
+  | { readonly kind: "url"; readonly url: string };
+
 export interface OverviewSettings {
   /**
    * Whether the overview's layers are laid into the tiles. On by default.
@@ -614,9 +631,15 @@ export interface OverviewSettings {
    * without a re-parse.
    */
   readonly creditMaximumZoom: number;
+  /**
+   * The archive the overview's layers come from: the engine's own by
+   * default. Part of the prepared tiles' identity, so a change prepares
+   * them again behind the tiles on screen.
+   */
+  readonly source: ImmersiveMapOverviewSource;
 }
 
-export const defaultOverviewSettings: OverviewSettings = Object.freeze({ isEnabled: true, creditMaximumZoom: 8 });
+export const defaultOverviewSettings: OverviewSettings = deepFreeze({ isEnabled: true, creditMaximumZoom: 8, source: { kind: "builtIn" } });
 
 export function overviewSettings(options: Options<OverviewSettings> = {}): OverviewSettings {
   return deepFreeze(mergeOptions(defaultOverviewSettings, options));

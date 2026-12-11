@@ -78,6 +78,38 @@ fn counted() -> String {
     format!("{} shaders, {assets} {} and the .imstyle schema", map_shaders::SHADERS.len(), if assets == 1 { "asset" } else { "assets" })
 }
 
+/// The looks the standard ships (`map_style_file::presets`), each a
+/// TypeScript module of the file's bytes in base64, so a map reads one
+/// without a request and a bundler leaves out what a map does not import.
+fn style_file_preset_modules() -> [(&'static str, String); 1] {
+    let header = "// Written by crates/core-sync from ImmersiveMapCore's crates/map-style-file/presets. Change\n// the preset there, never here.\n";
+    [(
+        "src/style-file/presets/night-bytes.ts",
+        format!(
+            "{header}\n/** The night, `presets/night.imstyle`, in base64. */\nexport const nightStyleFileBase64 = \"{}\";\n",
+            base64(map_style_file::presets::NIGHT_FILE)
+        ),
+    )]
+}
+
+/// The bytes in base64, with padding.
+fn base64(bytes: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let b = [chunk[0], *chunk.get(1).unwrap_or(&0), *chunk.get(2).unwrap_or(&0)];
+        let n = (u32::from(b[0]) << 16) | (u32::from(b[1]) << 8) | u32::from(b[2]);
+        for i in 0..4 {
+            if i <= chunk.len() {
+                out.push(ALPHABET[((n >> (18 - 6 * i)) & 63) as usize] as char);
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
+}
+
 /// The .imstyle schema's table, and its comments, as the TypeScript modules
 /// the package imports: two, so that a map that does not show the comments
 /// does not carry them.
@@ -130,6 +162,12 @@ fn main() -> ExitCode {
     }
     core.insert("src/style-file/testdata/example.imstyle".into(), map_style_file::example::FILE);
     core.insert("src/style-file/testdata/example.json".into(), map_style_file::example::PATCH.as_bytes());
+    // The standard's default of every setting, which the engine's defaults are tested against.
+    core.insert("src/style-file/testdata/defaults.json".into(), map_style_file::DEFAULTS.as_bytes());
+    // The looks the standard ships, each a style file the package carries in its code.
+    for (path, module) in style_file_preset_modules() {
+        core.insert(path.into(), Box::leak(module.into_boxed_str()).as_bytes());
+    }
     // What is here and the core no longer has: every `.wgsl` under src, and
     // the assets the last sync wrote (the package's own assets are not the core's).
     let mut present = Vec::new();

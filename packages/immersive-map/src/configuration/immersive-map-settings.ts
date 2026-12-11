@@ -7,7 +7,7 @@
 // tile, camera or UI state, no networking or secrets, no WebGPU, no tile
 // parsing or label decisions. Defaults here are safe to publish.
 
-import { defaultMapStyle, nightMapStyle } from "../style/theme.ts";
+import { defaultMapStyle } from "../style/theme.ts";
 import type { ProtomapsBasemapMapStyle } from "../style/theme.ts";
 import { ImmersiveMapAttribution } from "./attribution.ts";
 import { defaultAttributionSettings } from "./attribution-settings.ts";
@@ -31,7 +31,6 @@ import {
   defaultFogSettings,
   defaultSceneSettings,
   groundFogCurveFields,
-  nightFogSettings,
   shadowCurveFields,
 } from "./scene-settings.ts";
 import type {
@@ -61,6 +60,7 @@ import { zoomCurve } from "./zoom-curve.ts";
 import { decodeStyleFile, diffSettingsData, encodeStyleFile, mergeSettingsData } from "../style-file/codec.ts";
 import { immersiveMapVersion } from "../version.ts";
 import type { ZoomCurveInput } from "./zoom-curve.ts";
+import { ImmersiveMapStyleFileAssets } from "../style-file/assets.ts";
 
 /**
  * The map's whole configuration as plain data: what crosses to a Web
@@ -153,7 +153,7 @@ function normalized(data: ImmersiveMapSettingsData): ImmersiveMapSettingsData {
  *
  * ```ts
  * const settings = ImmersiveMapSettings.default
- *   .night()
+ *   .styleFile(nightStyleFile)
  *   .shadows({ strength: 0.6 })
  *   .trees({ isEnabled: false });
  * ```
@@ -268,7 +268,24 @@ export class ImmersiveMapSettings {
    */
   static fromStyleFile(bytes: Uint8Array | ArrayBuffer): ImmersiveMapSettings {
     const contents = decodeStyleFile(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes));
+    ImmersiveMapStyleFileAssets.store(contents.assets);
     return new ImmersiveMapSettings(mergeSettingsData(ImmersiveMapSettings.default.data, contents.patch));
+  }
+
+  /**
+   * The settings with an .imstyle file's laid over them: the file holds the
+   * settings that differ from the defaults, so a setting it does not hold
+   * keeps the value it has here, and a modifier after it changes the
+   * file's value in turn. Throws a `StyleFileError` as `fromStyleFile`.
+   *
+   * ```ts
+   * map.setSettings((settings) => settings.styleFile(nightStyleFile));
+   * ```
+   */
+  styleFile(bytes: Uint8Array | ArrayBuffer): ImmersiveMapSettings {
+    const contents = decodeStyleFile(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes));
+    ImmersiveMapStyleFileAssets.store(contents.assets);
+    return new ImmersiveMapSettings(mergeSettingsData(this.data, contents.patch));
   }
 
   /**
@@ -627,34 +644,13 @@ export class ImmersiveMapSettings {
 
   /**
    * How the tiles are parsed and drawn: the built-in style in a theme
-   * (`protomapsBasemapMapStyle(theme)`, `defaultMapStyle`, `nightMapStyle`).
+   * (`protomapsBasemapMapStyle(theme)`, `defaultMapStyle`).
    * A change of style re-prepares the tiles, but for the theme's values
    * drawn at frame time (the hillshade, the terrain occlusion, the labels'
    * opacity, the trees' palette), which apply live.
    */
   mapStyle(mapStyle: ProtomapsBasemapMapStyle): ImmersiveMapSettings {
     return this.with({ mapStyle });
-  }
-
-  /**
-   * The map of a night: the night palette (`nightTheme`, the land a deep
-   * blue-grey, the water a navy, the labels a light grey) with the night's
-   * air (`nightFogSettings`, a navy sky and horizon the ground fog follows).
-   * `night(false)` is the day again: the built-in style and the day's air.
-   * Both are live switches, and the change of palette re-prepares the tiles
-   * as any change of style does. For a night of your own,
-   * `.mapStyle(protomapsBasemapMapStyle(applyTheme(nightTheme, ...)))` and
-   * `.fogSettings(...)` set the two apart.
-   */
-  night(isEnabled = true): ImmersiveMapSettings {
-    return this.with({
-      mapStyle: isEnabled ? nightMapStyle : defaultMapStyle,
-      scene: {
-        ...this.data.scene,
-        fog: isEnabled ? nightFogSettings : defaultFogSettings,
-        groundFog: { ...this.data.scene.groundFog, color: null },
-      },
-    });
   }
 
   /**
@@ -918,13 +914,19 @@ export class ImmersiveMapSettings {
 
   /**
    * Labels on or off: place names, points of interest, house numbers and
-   * road names alike, on unless `isEnabled` says otherwise. Off skips the
-   * label layer and the placement and collision work behind it, and the
-   * parser bakes no text, so the switch re-prepares the tiles like every
-   * other label value. On by default.
+   * road names alike. `isEnabled` shows or hides them, on unless it says
+   * otherwise: off, they fade out and the placement and collision work
+   * behind them stops, while the tiles keep their text, so the switch
+   * applies to an open map at once. `isPrepared` off prepares the tiles
+   * with no text at all, for a map that never shows a label, and is left
+   * as configured when omitted. Both on by default.
+   *
+   * ```ts
+   * settings.labels({ isEnabled: showsLabels });
+   * ```
    */
-  labels(options: { readonly isEnabled?: boolean | undefined } = {}): ImmersiveMapSettings {
-    return this.with({ labels: { ...this.data.labels, isEnabled: options.isEnabled ?? true } });
+  labels(options: { readonly isEnabled?: boolean | undefined; readonly isPrepared?: boolean | undefined } = {}): ImmersiveMapSettings {
+    return this.with({ labels: { ...this.data.labels, isEnabled: options.isEnabled ?? true, isPrepared: options.isPrepared ?? this.data.labels.isPrepared } });
   }
 
   // MARK: The scene
@@ -1257,7 +1259,8 @@ export class ImmersiveMapSettings {
     if (ImmersiveMapAttribution.isEmpty(resolved)) {
       return resolved;
     }
-    if (this.data.tiles.overview.isEnabled) {
+    // The engine's credit is for the engine's own archive: another one credits itself.
+    if (this.data.tiles.overview.isEnabled && this.data.tiles.overview.source.kind === "builtIn") {
       resolved = ImmersiveMapAttribution.appending(resolved, ImmersiveMapAttribution.overviewCredit(this.data.tiles.overview.creditMaximumZoom));
     }
     const reliefCredit = groundReliefCredit(this.data.tiles.groundRelief);

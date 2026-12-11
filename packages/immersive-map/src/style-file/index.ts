@@ -15,6 +15,7 @@ import type { ImmersiveMapSettingsData } from "../configuration/immersive-map-se
 import { immersiveMapVersion } from "../version.ts";
 import { decodeStyleFile, diffSettingsData, encodeStyleFile, mergeSettingsData } from "./codec.ts";
 import type { StyleFileAsset, StyleFilePatch } from "./codec.ts";
+import { ImmersiveMapStyleFileAssets } from "./assets.ts";
 
 export {
   StyleFileError,
@@ -28,9 +29,13 @@ export {
 } from "./codec.ts";
 export type { StyleFileAsset, StyleFileContents, StyleFilePatch, StyleFileProblem } from "./codec.ts";
 export { styleFileSchema } from "./schema.ts";
+export { styleFileApplyClass } from "./apply-class.ts";
+export { nightStyleFile } from "./presets/night.ts";
+export { ImmersiveMapStyleFileAssets } from "./assets.ts";
 // The comments of every setting, for an editor: a bundler leaves them out of a map that does not import them.
 export { styleFileSchemaDocs } from "./schema-docs.ts";
 export type {
+  StyleFileApplyClass,
   StyleFileFieldType,
   StyleFileSchema,
   StyleFileSchemaDocs,
@@ -56,6 +61,7 @@ export interface ImmersiveMapStyleFile {
  */
 export function readStyleFile(bytes: Uint8Array | ArrayBuffer, base: ImmersiveMapSettings = ImmersiveMapSettings.default): ImmersiveMapStyleFile {
   const contents = decodeStyleFile(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes));
+  ImmersiveMapStyleFileAssets.store(contents.assets);
   const data = mergeSettingsData<ImmersiveMapSettingsData>(base.data, contents.patch);
   return { settings: new ImmersiveMapSettings(data), patch: contents.patch, engineVersion: contents.engineVersion, assets: contents.assets };
 }

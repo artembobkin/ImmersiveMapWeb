@@ -231,3 +231,33 @@ describe("the attribution badge's CSS placement", () => {
     expect(placement.transform).toBe("translateX(-50%)");
   });
 });
+
+describe("the attribution line's scroll", () => {
+  test("a line that fits, or no speed, stays still", () => {
+    expect(AttributionBadgeLayoutMath.marquee(200, 300, 30, 2)).toBeNull();
+    expect(AttributionBadgeLayoutMath.marquee(300.4, 300, 30, 2), "a fraction of a pixel over is the measure's noise").toBeNull();
+    expect(AttributionBadgeLayoutMath.marquee(500, 300, 0, 2)).toBeNull();
+    expect(AttributionBadgeLayoutMath.marquee(500, 0, 30, 2)).toBeNull();
+  });
+
+  test("an overflowing line scrolls its overflow at the speed, resting at both ends", () => {
+    const marquee = AttributionBadgeLayoutMath.marquee(450, 300, 30, 2)!;
+    expect(marquee.overflow).toBe(150);
+    expect(marquee.travelSeconds).toBe(5);
+    expect(AttributionBadgeLayoutMath.marqueeCycleSeconds(marquee), "a rest, the way out, a rest, the way back").toBe(14);
+    const frames = AttributionBadgeLayoutMath.marqueeKeyframes(marquee);
+    expect(frames.map((f) => f.share)).toEqual([0, 0, 1, 1, 0]);
+    const offsets = frames.map((f) => f.offset);
+    expect(offsets[0]).toBe(0);
+    expect(offsets[1]).toBeCloseTo(2 / 14, 12);
+    expect(offsets[2]).toBeCloseTo(7 / 14, 12);
+    expect(offsets[3]).toBeCloseTo(9 / 14, 12);
+    expect(offsets[4]).toBe(1);
+  });
+
+  test("a negative rest is none", () => {
+    const marquee = AttributionBadgeLayoutMath.marquee(330, 300, 30, -1)!;
+    expect(marquee.pauseSeconds).toBe(0);
+    expect(AttributionBadgeLayoutMath.marqueeKeyframes(marquee).map((f) => f.offset)).toEqual([0, 0, 0.5, 0.5, 1]);
+  });
+});

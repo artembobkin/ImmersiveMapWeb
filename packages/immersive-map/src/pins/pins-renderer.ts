@@ -126,6 +126,11 @@ export class PinsRenderer {
     writePinFrameConstants(this.uniform, this.uniformU32, this.pinStyle.gpu, { ...this.beamStyle, color: config.beamColor }, this.countBadgeStyle);
   }
 
+  /** The pin settings the renderer draws by. */
+  get settings(): PinSettings {
+    return this.config;
+  }
+
   get hasRenderablePins(): boolean {
     return this.pinCount > 0;
   }

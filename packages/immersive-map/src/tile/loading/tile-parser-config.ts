@@ -14,7 +14,7 @@ import { deepEqual } from "../../configuration/deep.ts";
 import type { ImmersiveMapSettings } from "../../configuration/immersive-map-settings.ts";
 import { type LabelFallbackPolicy, type LabelGlyphs, resolvedLabelGlyphs } from "../../configuration/label-settings.ts";
 import { resolvedGroundFlatteningFromTileZoom, resolvedMaximumZoomLevel } from "../../configuration/tile-settings.ts";
-import { defaultMapStyle, nightMapStyle, type ProtomapsBasemapMapStyle, type ProtomapsBasemapTheme } from "../../style/theme.ts";
+import { defaultMapStyle, type ProtomapsBasemapMapStyle, type ProtomapsBasemapTheme } from "../../style/theme.ts";
 import { StableFNV1aHasher } from "../../utils/fnv1a.ts";
 import { BuildingCoveragePlanner } from "../placement/building-coverage-planner.ts";
 
@@ -40,9 +40,7 @@ export interface TileParseOptionsConfig {
 
 /** The whole parser configuration (crates/worker-wasm `ParserConfig`). */
 export interface TileParserConfig {
-  /** The built-in palette the theme starts from. */
-  readonly palette: "light" | "night";
-  /** A theme of the app's own, in place of the palette's: present only when the style is neither built-in one. */
+  /** A theme in place of the built-in style's: present only when the style is not the built-in one. */
   readonly theme?: ProtomapsBasemapTheme;
   /** The label language's code. */
   readonly language: string;
@@ -65,7 +63,7 @@ export function tileParseOptionsConfig(settings: ImmersiveMapSettings): TilePars
   const grids: Record<string, number> = {};
   for (const [zoom, grid] of Object.entries(tiles.groundFlattening.gridByTileZoom)) grids[zoom] = clampGrid(grid);
   return {
-    labelsEnabled: settings.data.labels.isEnabled,
+    labelsEnabled: settings.data.labels.isPrepared,
     addTestBorders: tiles.parsing.addTestBorders,
     buildingMinimumSourceZoom,
     buildingDeepestSourceZoom: resolvedMaximumZoomLevel(tiles.coverage),
@@ -79,17 +77,18 @@ export function tileParseOptionsConfig(settings: ImmersiveMapSettings): TilePars
   };
 }
 
-/** The style as the parser and the frame's palette read it (`TileParserConfig.palette` and `theme`). */
+/** The style as the parser and the frame's palette read it (`TileParserConfig.theme`). */
 export interface TileStyleConfig {
-  readonly palette: "light" | "night";
   readonly theme?: ProtomapsBasemapTheme;
 }
 
-/** The style of a map style: a built-in one by name, any other by its theme. */
+/**
+ * The style of a map style: nothing for the built-in one, any other by its
+ * theme. A look the engine ships is a style file (`nightStyleFile`), which
+ * sends its theme as any other.
+ */
 export function tileStyleConfig(mapStyle: ProtomapsBasemapMapStyle): TileStyleConfig {
-  const night = deepEqual(mapStyle, nightMapStyle);
-  const builtIn = night || deepEqual(mapStyle, defaultMapStyle);
-  return { palette: night ? "night" : "light", ...(builtIn ? {} : { theme: mapStyle.theme }) };
+  return deepEqual(mapStyle, defaultMapStyle) ? {} : { theme: mapStyle.theme };
 }
 
 /**
@@ -133,9 +132,11 @@ export function labelAtlasGlyphs(atlases: readonly LabelAtlasGlyphs[]): number[]
  * namespace is never served to a map that wants another (the Swift
  * `PreparedTileCacheIdentity`).
  */
-export function preparedTileCacheNamespace(settings: ImmersiveMapSettings, archiveURL: string, config: TileParserConfig): string {
+export function preparedTileCacheNamespace(settings: ImmersiveMapSettings, archiveURL: string, config: TileParserConfig, overviewRevision = ""): string {
   const source = new StableFNV1aHasher().combineString(archiveURL);
   for (const field of Object.keys(settings.tiles.network.tileRequestHeaders).sort()) source.combineString(`header:${field}`);
   const parse = new StableFNV1aHasher().combineString(JSON.stringify(config));
-  return `u${source.finalize().toString(16)}-p${parse.finalize().toString(16)}-o${settings.tiles.overview.isEnabled ? 1 : 0}`;
+  // The overview's archive, when it is not the engine's own (`resolvedOverviewSource`).
+  const overview = !settings.tiles.overview.isEnabled ? "0" : overviewRevision === "" ? "1" : `1a${new StableFNV1aHasher().combineString(overviewRevision).finalize().toString(16)}`;
+  return `u${source.finalize().toString(16)}-p${parse.finalize().toString(16)}-o${overview}`;
 }
