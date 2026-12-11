@@ -21,6 +21,7 @@ import { groundFlatteningGrid, resolvedGroundFlatteningFromTileZoom, resolvedMax
 import { TileArchiveDepths } from "../tile/loading/archive-depths.ts";
 import { tileSourceDepth, tileSourceRevision, workerTileSource } from "../tile/loading/tile-source.ts";
 import { initFrameWasm } from "../frame/frame-wasm.ts";
+import { TilePaletteFrame } from "../tile/palette/tile-palette.ts";
 import type { ImmersiveMapCameraPosition } from "../camera/immersive-map-camera-position.ts";
 import { writeGpuCameraUniform, CAMERA_UNIFORM_BYTE_LENGTH } from "../camera/camera-uniform.ts";
 import { RenderCamera } from "../camera/render-camera.ts";
@@ -299,6 +300,8 @@ export class ImmersiveMapRenderer {
   private readonly groundFogBuffer: GPUBuffer;
   private readonly groundFogStaging = new Float32Array(GroundFogUniform.byteLength / 4);
   private readonly globeBuffer: GPUBuffer;
+  /** The frame's palette: the colours the tiles name, written each frame. */
+  private readonly palette: TilePaletteFrame;
   private readonly globeStaging = new Float32Array(GlobeFrameUniformLayout.byteLength / 4);
   private readonly gpuCameraMatrix: Mat4 = new Float64Array(16);
   /** The tile pipelines' frame group, built again when a shadow texture is made again. */
@@ -573,6 +576,7 @@ export class ImmersiveMapRenderer {
     this.overviewFadeBuffer = device.createBuffer({ label: "overview fade", size: OVERVIEW_FADE_BYTES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     this.groundFogBuffer = device.createBuffer({ label: "ground fog", size: GroundFogUniform.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     this.globeBuffer = device.createBuffer({ label: "globe", size: GlobeFrameUniformLayout.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    this.palette = new TilePaletteFrame(device);
     this.shadows = new ShadowFrameRuntime(device);
     // The ground relief: the terrain store, its frame state and its GPU side
     // (the occlusion of the sky is computed on the GPU).
@@ -617,7 +621,7 @@ export class ImmersiveMapRenderer {
     this.engine.register(new GroundShadowMaskSubsystem(device, this.shadows.resources));
     // What stands on the flat map: the buildings, then the trees in their
     // layer. Their frame group carries the camera, the fogs and the shadows.
-    this.standingFrame = new StandingFrame(device, standingPipelines, this.cameraBuffer, this.groundFogBuffer, this.shadows, GroundFogUniform.byteLength);
+    this.standingFrame = new StandingFrame(device, standingPipelines, this.cameraBuffer, this.groundFogBuffer, this.shadows, this.palette.buffer, GroundFogUniform.byteLength);
     // The models before the buildings: the buildings leave out the ones a
     // drawn model stands in for, and wait for the model tiles on their way.
     this.models = new ImmersiveMapModelRuntime({
@@ -1279,6 +1283,7 @@ export class ImmersiveMapRenderer {
     this.overviewFadeBuffer.destroy();
     this.groundFogBuffer.destroy();
     this.globeBuffer.destroy();
+    this.palette.destroy();
     this.shadows.destroy();
     this.buildings.destroy();
     this.standingFrame.destroy();
@@ -1445,6 +1450,12 @@ export class ImmersiveMapRenderer {
     queue.writeBuffer(this.overviewFadeBuffer, 0, this.overviewFadeStaging);
     // Only the sphere's shaders read the globe uniform: a flat frame leaves it as it was.
     this.globeConstants = presentation.renderSurfaceMode !== "flat" ? this.writeGlobeUniform(presentation, projectionView) : undefined;
+    // The palette: the globe's look of the ground handed over to the
+    // plane's with the air at the semantic transition, as the labels' (1 on
+    // the plane, the Swift `FrameContext.groundHandover`), a look switched
+    // at a camera zoom read at the planning zoom.
+    const paletteHandover = presentation.renderSurfaceMode === "spherical" ? airHandover(settings.presentation, presentation.presentationState.transition) : 1;
+    this.palette.write(settings.data.mapStyle, paletteHandover, cameraFrame.planningZoom);
     this.pinFrame = { cameraUniform: { matrix: projectionView, eye: cameraFrame.cameraEye }, presentation, screenMatrix: cameraFrame.cameraMatrices.screen, timeSeconds: now };
     this.layerFrame = layerFrameOf(presentation, cameraFrame, reliefFrame?.isActive ?? false);
     this.tileGridFrame = tileGridFrameOf(presentation, cameraFrame);
@@ -1519,6 +1530,8 @@ export class ImmersiveMapRenderer {
       pixelsPerPoint,
       planningZoom: cameraFrame.planningZoom,
       frameBindGroup,
+      paletteRevision: this.palette.revision,
+      paletteColors: this.palette.colors,
       drawParameters: this.engine.drawParameters,
       sceneDepth: this.engine.sceneDepth,
     }));
@@ -1640,6 +1653,8 @@ export class ImmersiveMapRenderer {
             // The shadow map's windows, which the relief samples at its raised points.
             { binding: 7, resource: resources.shadowMapView },
             { binding: 8, resource: resources.comparisonSampler },
+            // The frame's palette.
+            { binding: 9, resource: { buffer: this.palette.buffer } },
           ],
         }),
       };
@@ -1694,8 +1709,6 @@ export class ImmersiveMapRenderer {
   ): void {
     if (this.labelPrepare === undefined) return;
     const settings = this.settings;
-    const spherical = presentation.renderSurfaceMode === "spherical";
-    const handover = spherical ? airHandover(settings.presentation, presentation.presentationState.transition) : 1;
     // The style's curves, or the debug panel's over them.
     const labelOpacity = labelOpacityFrame(this.debugHooks?.controls.labelOpacity() ?? settings.data.mapStyle.theme.labelOpacity, cameraFrame.planningZoom);
     const globe = presentation.globeRenderState.globeUniform;
@@ -1738,7 +1751,6 @@ export class ImmersiveMapRenderer {
     };
     this.labelDraw = {
       screenMatrix: cameraFrame.cameraMatrices.screen,
-      handover,
       labelOpacity,
       roadScene: { projectionView: cameraFrame.cameraMatrices.projectionView, eye: [cameraFrame.cameraEye[0], cameraFrame.cameraEye[1], cameraFrame.cameraEye[2]], viewport: [this.canvas.width, this.canvas.height] },
     };
@@ -1749,7 +1761,6 @@ export class ImmersiveMapRenderer {
       flatRenderState: presentation.flatRenderState,
       globe,
       tileWorldSize: normalization.flatRenderMapSize / normalization.zoomScale,
-      handover,
       labelOpacity,
       atlasEmTexels: this.atlasEmTexels,
     };

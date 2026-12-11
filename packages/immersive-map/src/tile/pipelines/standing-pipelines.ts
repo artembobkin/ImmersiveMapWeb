@@ -32,6 +32,8 @@ import { TileSourceStencilPriority } from "../drawers/depth-rank.ts";
 import { TreeModelContents } from "../trees/tree-model.ts";
 import type { TilePipelineContext } from "./tile-pipeline.ts";
 import { stageEntry } from "../../render/core/stage-constants.ts";
+import { TILE_PALETTE_COLOR_BYTES } from "../palette/tile-palette-layout.ts";
+import { ArenaStride } from "../store/tile-gpu.ts";
 
 /** The 12-byte extruded vertex (the Swift `ExtrudedVertexIn`). */
 export const EXTRUDED_VERTEX_STRIDE = 12;
@@ -159,11 +161,13 @@ export class StandingPipelines {
         { binding: 4, visibility: fragment, sampler: { type: "comparison" } },
         { binding: 5, visibility: fragment, buffer: {} },
         { binding: 6, visibility: both, buffer: {} },
+        // The frame's palette (tile/palette/tile-palette.ts): the buildings' colours among it.
+        { binding: 7, visibility: GPUShaderStage.VERTEX, buffer: { type: "read-only-storage", minBindingSize: TILE_PALETTE_COLOR_BYTES } },
       ],
     });
     this.extrudedStylesLayout = device.createBindGroupLayout({
       label: "extruded styles",
-      entries: [{ binding: 0, visibility: GPUShaderStage.VERTEX, buffer: { type: "read-only-storage", minBindingSize: 16 } }],
+      entries: [{ binding: 0, visibility: GPUShaderStage.VERTEX, buffer: { type: "read-only-storage", minBindingSize: ArenaStride.polygonStyle } }],
     });
     this.treeTileLayout = device.createBindGroupLayout({
       label: "tree tile",

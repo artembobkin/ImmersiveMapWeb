@@ -54,6 +54,8 @@ export class StandingFrame {
     readonly cameraBuffer: GPUBuffer,
     private readonly groundFogBuffer: GPUBuffer,
     readonly shadows: ShadowFrameRuntime,
+    /** The frame's palette (`TilePaletteFrame.buffer`). */
+    private readonly paletteBuffer: GPUBuffer,
     fogByteLength: number,
   ) {
     this.buildingFogBuffer = device.createBuffer({ label: "building fog", size: fogByteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
@@ -78,6 +80,7 @@ export class StandingFrame {
             { binding: 4, resource: resources.comparisonSampler },
             { binding: 5, resource: { buffer: this.groundFogBuffer } },
             { binding: 6, resource: { buffer: this.treeFrameBuffer } },
+            { binding: 7, resource: { buffer: this.paletteBuffer } },
           ],
         }),
       };

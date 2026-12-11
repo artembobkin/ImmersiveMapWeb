@@ -117,7 +117,7 @@ export class RasterTileSubsystem implements RenderSubsystem {
   update(context: FrameContext): void {
     this.pendingBakes = [];
     const sources = rasterSources(this.state().placements);
-    const signatures = sources.map((s) => rasterBakeSignature(s.resident.gpu.ground.runs, context.planningZoom));
+    const signatures = sources.map((s) => rasterBakeSignature(s.resident.gpu.ground.runs, context.planningZoom, context.paletteRevision));
     const assignments = this.textures.assign(sources.map((source, i) => ({ key: source.key, resident: source.resident, size: source.size, signature: signatures[i]! })));
     this.sources = sources.map((source, i) => ({ source, texture: assignments[i]!.texture, signature: signatures[i]!, needsBake: assignments[i]!.needsBake }));
     // Out of the raster rings, the atlas goes with the textures.

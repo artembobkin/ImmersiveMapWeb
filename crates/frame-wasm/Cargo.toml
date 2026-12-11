@@ -15,3 +15,4 @@ map-frame = { workspace = true, features = ["js-math"] }
 map-visibility.workspace = true
 text-layout.workspace = true
 tile-loading.workspace = true
+map-style.workspace = true

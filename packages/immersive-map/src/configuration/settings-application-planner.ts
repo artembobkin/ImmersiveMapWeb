@@ -1,7 +1,7 @@
 // Copyright (c) 2025-2026 Artem Bobkin.
 // SPDX-License-Identifier: MIT
 
-import { themesPrepareAlike } from "../style/theme.ts";
+import { type ProtomapsBasemapTheme, themesPrepareAlike } from "../style/theme.ts";
 import { deepEqual } from "./deep.ts";
 import { ImmersiveMapSettings } from "./immersive-map-settings.ts";
 import type { ImmersiveMapSettingsData } from "./immersive-map-settings.ts";
@@ -82,6 +82,12 @@ export interface ImmersiveMapSettingsApplicationPlan {
 export function planSettingsApplication(
   previousSettings: ImmersiveMapSettings | ImmersiveMapSettingsData,
   nextSettings: ImmersiveMapSettings | ImmersiveMapSettingsData,
+  /**
+   * Whether two themes prepare the same tiles: the themes' own answer by
+   * default, which re-prepares on a changed alpha. The map passes the
+   * core's exact one (`stylesPrepareAlike`).
+   */
+  prepareAlike: (a: ProtomapsBasemapTheme, b: ProtomapsBasemapTheme) => boolean = themesPrepareAlike,
 ): ImmersiveMapSettingsApplicationPlan {
   const previous = previousSettings instanceof ImmersiveMapSettings ? previousSettings.data : previousSettings;
   const next = nextSettings instanceof ImmersiveMapSettings ? nextSettings.data : nextSettings;
@@ -109,7 +115,7 @@ export function planSettingsApplication(
   // palette) are baked into nothing and apply live. The Swift style
   // compares by its cache fingerprint, which leaves them out, so there they
   // reach the renderer without a plan of their own.
-  if (!themesPrepareAlike(previous.mapStyle.theme, next.mapStyle.theme)) {
+  if (!prepareAlike(previous.mapStyle.theme, next.mapStyle.theme)) {
     mark("style", ["invalidateCaches", "rebuildPreparedData", "rebuildGPUResources", "recreateRenderer"]);
   } else if (differ(previous.mapStyle, next.mapStyle)) {
     mark("style", ["liveApply"]);

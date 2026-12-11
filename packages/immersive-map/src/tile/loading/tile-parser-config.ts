@@ -14,7 +14,7 @@ import { deepEqual } from "../../configuration/deep.ts";
 import type { ImmersiveMapSettings } from "../../configuration/immersive-map-settings.ts";
 import { type LabelFallbackPolicy, type LabelGlyphs, resolvedLabelGlyphs } from "../../configuration/label-settings.ts";
 import { resolvedGroundFlatteningFromTileZoom, resolvedMaximumZoomLevel } from "../../configuration/tile-settings.ts";
-import { defaultMapStyle, nightMapStyle, type ProtomapsBasemapTheme } from "../../style/theme.ts";
+import { defaultMapStyle, nightMapStyle, type ProtomapsBasemapMapStyle, type ProtomapsBasemapTheme } from "../../style/theme.ts";
 import { StableFNV1aHasher } from "../../utils/fnv1a.ts";
 import { BuildingCoveragePlanner } from "../placement/building-coverage-planner.ts";
 
@@ -79,19 +79,28 @@ export function tileParseOptionsConfig(settings: ImmersiveMapSettings): TilePars
   };
 }
 
+/** The style as the parser and the frame's palette read it (`TileParserConfig.palette` and `theme`). */
+export interface TileStyleConfig {
+  readonly palette: "light" | "night";
+  readonly theme?: ProtomapsBasemapTheme;
+}
+
+/** The style of a map style: a built-in one by name, any other by its theme. */
+export function tileStyleConfig(mapStyle: ProtomapsBasemapMapStyle): TileStyleConfig {
+  const night = deepEqual(mapStyle, nightMapStyle);
+  const builtIn = night || deepEqual(mapStyle, defaultMapStyle);
+  return { palette: night ? "night" : "light", ...(builtIn ? {} : { theme: mapStyle.theme }) };
+}
+
 /**
  * The parser configuration of the settings. `glyphs` are the code points the
  * label atlases carry (`labelAtlasGlyphs`): a name the atlases cannot draw
  * falls back as the label policy says, at parse time.
  */
 export function tileParserConfig(settings: ImmersiveMapSettings, glyphs: readonly number[]): TileParserConfig {
-  const mapStyle = settings.data.mapStyle;
   const labels = settings.data.labels;
-  const night = deepEqual(mapStyle, nightMapStyle);
-  const builtIn = night || deepEqual(mapStyle, defaultMapStyle);
   return {
-    palette: night ? "night" : "light",
-    ...(builtIn ? {} : { theme: mapStyle.theme }),
+    ...tileStyleConfig(settings.data.mapStyle),
     language: labels.language.code,
     fallbackPolicy: labels.fallbackPolicy,
     glyphs,

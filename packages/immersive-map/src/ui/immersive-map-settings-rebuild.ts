@@ -5,7 +5,7 @@ import { deepEqual } from "../configuration/deep.ts";
 import { modelArchiveWithDrawingOf } from "../configuration/model-archive-settings.ts";
 import type { ImmersiveMapSettings } from "../configuration/immersive-map-settings.ts";
 import type { ImmersiveMapSettingsApplicationPlan } from "../configuration/settings-application-planner.ts";
-import { themesPrepareAlike } from "../style/theme.ts";
+import { type ProtomapsBasemapTheme, themesPrepareAlike } from "../style/theme.ts";
 import { resolvedMaximumZoomLevel } from "../configuration/tile-settings.ts";
 
 /**
@@ -44,12 +44,14 @@ export function resolveSettingsRebuild(
   previous: ImmersiveMapSettings,
   next: ImmersiveMapSettings,
   plan: ImmersiveMapSettingsApplicationPlan,
+  /** Whether two themes prepare the same tiles, as the plan was made with (`planSettingsApplication`). */
+  prepareAlike: (a: ProtomapsBasemapTheme, b: ProtomapsBasemapTheme) => boolean = themesPrepareAlike,
 ): ImmersiveMapSettingsRebuild {
   if (previous.equals(next)) return "none";
   if (bakedIntoSubsystemsDiffer(previous, next)) return "renderer";
   if (!plan.requiresRendererRecreation) return "live";
   if (gpuSideDiffers(previous, next)) return "renderer";
-  return tileWorkersDiffer(previous, next) ? "tiles" : "live";
+  return tileWorkersDiffer(previous, next, prepareAlike) ? "tiles" : "live";
 }
 
 /** The groups the web map's subsystems take when they are made, which the planner reads as live or not at all. */
@@ -79,10 +81,10 @@ function gpuSideDiffers(previous: ImmersiveMapSettings, next: ImmersiveMapSettin
 }
 
 /** Whether a group the tile workers alone read changed. */
-function tileWorkersDiffer(previous: ImmersiveMapSettings, next: ImmersiveMapSettings): boolean {
+function tileWorkersDiffer(previous: ImmersiveMapSettings, next: ImmersiveMapSettings, prepareAlike: (a: ProtomapsBasemapTheme, b: ProtomapsBasemapTheme) => boolean): boolean {
   const a = previous.data;
   const b = next.data;
-  if (!themesPrepareAlike(a.mapStyle.theme, b.mapStyle.theme)) return true;
+  if (!prepareAlike(a.mapStyle.theme, b.mapStyle.theme)) return true;
   if (!deepEqual(a.tiles.parsing, b.tiles.parsing) || !deepEqual(a.tiles.cache, b.tiles.cache)) return true;
   if (a.tiles.overview.isEnabled !== b.tiles.overview.isEnabled) return true;
   return resolvedMaximumZoomLevel(a.tiles.coverage) !== resolvedMaximumZoomLevel(b.tiles.coverage);

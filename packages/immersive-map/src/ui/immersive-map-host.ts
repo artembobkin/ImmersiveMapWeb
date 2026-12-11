@@ -43,6 +43,7 @@ import type { ImmersiveMapTerrainSurroundings } from "../tile/relief/lifts/terra
 import { ImmersiveMapCameraController } from "./camera/immersive-map-camera-controller.ts";
 import { ImmersiveMapDebugRuntimeSlot, type ImmersiveMapDebugPanel } from "./immersive-map-debug-panel.ts";
 import { ImmersiveMapRenderer, type ImmersiveMapOptions as ImmersiveMapRendererAppOptions, type TileLoadedEvent } from "./immersive-map.ts";
+import { stylesPrepareAlike } from "../tile/palette/tile-palette.ts";
 import { resolveSettingsRebuild } from "./immersive-map-settings-rebuild.ts";
 import { LoadingIndicator } from "./loading-indicator.ts";
 import { DeviceRecovery, type ImmersiveMapDeviceLostEvent } from "./device-recovery.ts";
@@ -288,7 +289,7 @@ export class ImmersiveMap {
     if (this.recreation !== null) return this.recreation;
     const renderer = this.renderer;
     if (renderer === null) return Promise.resolve();
-    const rebuild = resolveSettingsRebuild(renderer.settings, settings, planSettingsApplication(renderer.settings, settings));
+    const rebuild = resolveSettingsRebuild(renderer.settings, settings, planSettingsApplication(renderer.settings, settings, stylesPrepareAlike), stylesPrepareAlike);
     switch (rebuild) {
       case "none":
         return Promise.resolve();

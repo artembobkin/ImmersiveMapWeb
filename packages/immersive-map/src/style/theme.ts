@@ -186,6 +186,12 @@ export interface LabelStyles {
    * (`PoiCategoryColors`). A POI of no category wears `poi`'s fill.
    */
   readonly poiCategories: PoiCategoryColors;
+  /**
+   * The fill of a house number: `poi`'s appearance otherwise, two points
+   * smaller and thin, in this grey, so a number reads as a detail of the
+   * street and not as a place.
+   */
+  readonly addressFillColor: Rgb;
 }
 
 /**
@@ -305,6 +311,7 @@ export const defaultLabelStyles: LabelStyles = deepFreeze({
     haloSoftness: 0.5,
   }),
   poiCategories: defaultPoiCategoryColors,
+  addressFillColor: [0.45, 0.45, 0.47],
 });
 
 /**
@@ -1615,30 +1622,90 @@ export function themeBaseColors(theme: ProtomapsBasemapTheme): ImmersiveMapBaseC
   return { map: theme.layers.land, northCap: globe.water, southCap: globe.ice };
 }
 
-/** The theme with the values drawn at frame time set to the defaults' (the rest is what the tiles are prepared by). */
-function preparedPart(theme: ProtomapsBasemapTheme): ProtomapsBasemapTheme {
-  const withDefaultPalette = (layers: LayerStyles): LayerStyles => ({
-    ...layers,
-    trees: { ...layers.trees, palette: ImmersiveMapTreePalette.default },
-  });
+/**
+ * A colour's place in what the tiles are prepared by: its alpha alone. The
+ * tiles name a colour by its place in the frame's palette, and keep of it
+ * only whether it is opaque and whether the globe veils it, which the
+ * alphas decide.
+ */
+function preparedColors(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    if ((value.length === 3 || value.length === 4) && value.every((x) => typeof x === "number")) return value.length === 4 ? [0, 0, 0, value[3]] : [0, 0, 0];
+    return value.map(preparedColors);
+  }
+  if (value !== null && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [key, field] of Object.entries(value)) out[key] = preparedColors(field);
+    return out;
+  }
+  return value;
+}
+
+/** A theme's prepared part: `colors` is what becomes of the colours the frame's palette carries. */
+function preparedPart(theme: ProtomapsBasemapTheme, colors: "alphas" | "none"): unknown {
+  const none = colors === "none";
+  const layerColors = (value: unknown): unknown => (none ? strippedColors(value) : preparedColors(value));
+  const layersPart = (layers: LayerStyles): unknown => layerColors({ ...layers, trees: { ...layers.trees, palette: ImmersiveMapTreePalette.default } });
+  const signPart = (sign: RouteShieldAppearance | null): unknown => (sign === null ? null : { ...(strippedColors({ ...sign, headerColor: null }) as object), hasHeader: sign.headerColor !== null });
   return {
     ...theme,
-    layers: withDefaultPalette(theme.layers),
-    globeLayers: theme.globeLayers === null ? null : withDefaultPalette(theme.globeLayers),
+    layers: layersPart(theme.layers),
+    // The globe's layers are colours alone: the zooms and the widths the tiles are prepared by are the plane's.
+    globeLayers: theme.globeLayers === null ? null : none ? null : layersPart(theme.globeLayers),
+    labels: strippedColors(theme.labels),
+    globeLabels: null,
+    routeShields: { ...theme.routeShields, rules: theme.routeShields.rules.map((rule) => ({ network: rule.network, appearance: signPart(rule.appearance) })), fallback: signPart(theme.routeShields.fallback) },
+    features: { ...theme.features, buildingFillColor: layerColors(theme.features.buildingFillColor) },
+    roadMetrics: none ? { ...theme.roadMetrics, globeOpacity: 0 } : theme.roadMetrics,
     hillshade: defaultHillshade,
     terrainOcclusion: defaultTerrainOcclusion,
     labelOpacity: defaultLabelOpacity,
   };
 }
 
+/** A value with every colour in it (three or four numbers) left out. */
+function strippedColors(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    if ((value.length === 3 || value.length === 4) && value.every((x) => typeof x === "number")) return null;
+    return value.map(strippedColors);
+  }
+  if (value !== null && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [key, field] of Object.entries(value)) out[key] = strippedColors(field);
+    return out;
+  }
+  return value;
+}
+
 /**
- * Whether two themes prepare the same tiles: equal in every value but the
- * ones drawn at frame time (the hillshade, the terrain occlusion, the
- * labels' opacity, the trees' palette). The values the Swift theme's cache
- * fingerprint folds in.
+ * Whether two themes prepare the same tiles, read from the themes alone:
+ * equal in every value but the ones drawn at frame time (the hillshade, the
+ * terrain occlusion, the labels' opacity, the trees' palette) and the
+ * colours the frame's palette carries. Of those, the labels', the POI
+ * plates', the house numbers' and the route signs' are left out wholly, and
+ * the layers' (the ground's, the globe's and the buildings') keep their
+ * alphas, since the tiles are prepared by whether a colour is opaque and
+ * whether the globe veils it.
+ *
+ * The core's `AnyMapStyle::prepares_tiles_alike` keeps less, those two
+ * answers for each colour of the palette: two themes alike here are alike
+ * there, and a change of an alpha re-prepares the tiles here where the core
+ * may not need it. `stylesPrepareAlike` (tile/palette/tile-palette.ts)
+ * asks the core's palette and is exact: the map applies its settings by it.
  */
 export function themesPrepareAlike(a: ProtomapsBasemapTheme, b: ProtomapsBasemapTheme): boolean {
-  return deepEqual(preparedPart(a), preparedPart(b));
+  return deepEqual(preparedPart(a, "alphas"), preparedPart(b, "alphas"));
+}
+
+/**
+ * Whether two themes prepare the same tiles whatever their palettes: equal
+ * in every value but the ones drawn at frame time and every colour the
+ * frame's palette carries, alphas included. What of the palette the tiles
+ * are prepared by (which colours are opaque, which the globe veils) is the
+ * palette's layout, compared apart (`stylesPrepareAlike`).
+ */
+export function themesPrepareAlikeButPalette(a: ProtomapsBasemapTheme, b: ProtomapsBasemapTheme): boolean {
+  return deepEqual(preparedPart(a, "none"), preparedPart(b, "none"));
 }
 
 // MARK: The night
@@ -1753,7 +1820,7 @@ export const nightTheme: ProtomapsBasemapTheme = (() => {
     // step dimmer, none of them white. A white name on a dark map reads as
     // a lamp, not as ink.
     const stroke: [number, number, number] = [0.02, 0.03, 0.06];
-    const fills: readonly (readonly [Exclude<keyof LabelStyles, "poiCategories">, [number, number, number]])[] = [
+    const fills: readonly (readonly [Exclude<keyof LabelStyles, "poiCategories" | "addressFillColor">, [number, number, number]])[] = [
       ["city", [0.84, 0.86, 0.92]],
       ["town", [0.74, 0.77, 0.84]],
       ["district", [0.6, 0.63, 0.71]],

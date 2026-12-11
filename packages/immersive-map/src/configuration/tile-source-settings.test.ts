@@ -71,7 +71,7 @@ describe("the tile source and the style", () => {
     const next = settings.mapStyle(
       protomapsBasemapMapStyle(
         applyTheme(defaultTheme, (draft) => {
-          draft.layers.water = [0.12, 0.34, 0.56, 1.0];
+          draft.labels.town.haloEm += 0.05;
         }),
       ),
     );
@@ -79,6 +79,28 @@ describe("the tile source and the style", () => {
     expect(plan.changedDomains).toEqual(new Set(["style"]));
     expect(plan.actions).toEqual(new Set(["invalidateCaches", "rebuildPreparedData", "rebuildGPUResources", "recreateRenderer"]));
     expect(plan.requiresRendererRecreation).toBe(true);
+  });
+
+  /** The colours of the fills, the lines and the buildings are the frame's palette's: a recolour draws from the tiles there are. */
+  test("a recolour applies live, a change of an alpha prepares the tiles again", () => {
+    const previous = settings.mapStyle(protomapsBasemapMapStyle(defaultTheme));
+    const recoloured = settings.mapStyle(
+      protomapsBasemapMapStyle(
+        applyTheme(defaultTheme, (draft) => {
+          draft.layers.water = [0.12, 0.34, 0.56, 1.0];
+          draft.features.buildingFillColor = [0.5, 0.5, 0.5, 1.0];
+        }),
+      ),
+    );
+    expect(planSettingsApplication(previous, recoloured).actions).toEqual(new Set(["liveApply"]));
+    const translucent = settings.mapStyle(
+      protomapsBasemapMapStyle(
+        applyTheme(defaultTheme, (draft) => {
+          draft.layers.water = [0.12, 0.34, 0.56, 0.5];
+        }),
+      ),
+    );
+    expect(planSettingsApplication(previous, translucent).actions).toContain("rebuildPreparedData");
   });
 
   /** The overview is laid into the tiles by the load pipeline and baked into the prepared tiles: switching it rebuilds both. */

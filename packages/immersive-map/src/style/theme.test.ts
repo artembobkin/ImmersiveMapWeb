@@ -81,7 +81,8 @@ describe("the theme", () => {
     });
     expect(defaultTheme.layers.water).toEqual([0.647, 0.812, 0.945, 1.0]);
     expect(recoloured.layers.water).toEqual(water);
-    expect(themesPrepareAlike(defaultTheme, recoloured)).toBe(false);
+    // The colours are the frame's palette's: the tiles are the same.
+    expect(themesPrepareAlike(defaultTheme, recoloured)).toBe(true);
     expect(Object.isFrozen(recoloured.layers.water)).toBe(true);
   });
 
