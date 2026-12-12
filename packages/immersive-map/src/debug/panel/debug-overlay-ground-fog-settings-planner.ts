@@ -3,9 +3,9 @@
 
 import { closedRange } from "../../math/closed-range.ts";
 import type { Rgb } from "../../configuration/color.ts";
-import { mountainAir, overviewStopZooms, replacingOverviewStops } from "../../configuration/scene-settings.ts";
+import { deepFreeze } from "../../configuration/deep.ts";
 import type { GroundFogCurveField, GroundFogSettings } from "../../configuration/scene-settings.ts";
-import { zoomCurveValue } from "../../configuration/zoom-curve.ts";
+import { zoomCurve, zoomCurveStops, zoomCurveValue } from "../../configuration/zoom-curve.ts";
 import type { ImmersiveMapZoomCurve } from "../../configuration/zoom-curve.ts";
 import { DebugOverlayValueText, formatFixed, formatG, swiftRounded } from "./debug-overlay-geometry.ts";
 import { DebugOverlayZoomCurveAxes } from "./debug-overlay-zoom-curve-editing.ts";
@@ -20,6 +20,50 @@ const maximumOpacityAxes = DebugOverlayZoomCurveAxes.of(zoomRange, closedRange(0
 
 function valueAt(curve: ImmersiveMapZoomCurve, axes: DebugOverlayZoomCurveAxes, cameraZoom: number): number {
   return zoomCurveValue(curve, cameraZoom, axes.interpolation);
+}
+
+/** The zooms the overview's stops of the shipping curves sit at, the relief's zooms and below: 0 to 13. */
+const overviewStopZooms = Object.freeze({ lowerBound: 0, upperBound: 13 });
+
+/**
+ * `curve` with every stop up to zoom 13 dropped and one value put at zooms 7
+ * and 12 in their place: the overview reads it, and the stops past it are
+ * the curve's own.
+ */
+function replacingOverviewStops(curveValue: ImmersiveMapZoomCurve, value: number): ImmersiveMapZoomCurve {
+  const out: Record<number, number> = {};
+  for (const stop of zoomCurveStops(curveValue)) {
+    if (stop.zoom < overviewStopZooms.lowerBound || stop.zoom > overviewStopZooms.upperBound) {
+      out[stop.zoom] = stop.value;
+    }
+  }
+  out[7] = value;
+  out[12] = value;
+  return zoomCurve(out);
+}
+
+/**
+ * The air over mountains the panel's switch starts from, made of a plain's
+ * air (`SceneSettings.mountainGroundFog`): the haze from the camera on with no clear stretch, thin (half the
+ * light gone in some 35 km), a 2.5 km layer that is thickest up to the
+ * valleys' floor at 1500 m and thins over the summits, in the plain air's
+ * own colour. The stops at zooms 7 and 12
+ * are replaced, the street zooms' (16 and 22) kept, so the city's fog stays
+ * as the app has it.
+ */
+function mountainAir(plain: GroundFogSettings): GroundFogSettings {
+  return deepFreeze({
+    ...plain,
+    isEnabled: true,
+    heightsFromSeaLevel: true,
+    baseAltitudeMeters: 1500,
+    densityPerKilometer: replacingOverviewStops(plain.densityPerKilometer, 0.02),
+    heightMeters: replacingOverviewStops(plain.heightMeters, 2500),
+    // Geometric curves cannot hold a zero: ten metres is no clear stretch to
+    // speak of.
+    startDistanceMeters: replacingOverviewStops(plain.startDistanceMeters, 10),
+    startSoftnessMeters: replacingOverviewStops(plain.startSoftnessMeters, 3000),
+  });
 }
 
 /** The Air group's two airs as the panel holds them: the plain's, and the mountains' or `null` for one air everywhere. */
@@ -164,9 +208,8 @@ export const DebugOverlayGroundFogSettingsPlanner = {
   },
 
   /**
-   * A starting point for the air over mountains, to drag from: the
-   * settings' own (`mountainAir`), the default air over the mountains made
-   * of the plain's.
+   * A starting point for the air over mountains, to drag from
+   * (`mountainAir`), made of the plain's.
    */
   mountainAirPreset(fog: GroundFogSettings): GroundFogSettings {
     return mountainAir(fog);

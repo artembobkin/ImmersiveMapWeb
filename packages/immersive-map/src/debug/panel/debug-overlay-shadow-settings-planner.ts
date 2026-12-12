@@ -4,7 +4,7 @@
 import { closedRange } from "../../math/closed-range.ts";
 import type { ClosedRange } from "../../math/closed-range.ts";
 import type { Vector3 } from "../../configuration/color.ts";
-import { defaultShadowSettings, shadowStrength } from "../../configuration/scene-settings.ts";
+import { shadowStrength } from "../../configuration/scene-settings.ts";
 import type { ShadowSettings } from "../../configuration/scene-settings.ts";
 import { zoomCurveValue } from "../../configuration/zoom-curve.ts";
 import type { ImmersiveMapZoomCurve } from "../../configuration/zoom-curve.ts";
@@ -98,7 +98,7 @@ export const DebugOverlayShadowSettingsPlanner = {
 
   /** The strength at the camera's zoom, and that the shadows are off there when it is nothing. */
   strengthTitle(strength: ImmersiveMapZoomCurve, cameraZoom: number): string {
-    const value = shadowStrength({ ...defaultShadowSettings, strength }, cameraZoom);
+    const value = shadowStrength({ strength }, cameraZoom);
     return value > 0 ? `Strength ${formatFixed(value, 2)}` : "Strength 0 (off at this zoom)";
   },
 

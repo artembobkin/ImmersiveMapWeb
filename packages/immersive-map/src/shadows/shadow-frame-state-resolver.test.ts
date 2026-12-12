@@ -5,7 +5,6 @@
 
 import { describe, expect, test } from "vitest";
 import type { ViewMode } from "../camera/view-mode.ts";
-import { ImmersiveMapSettings } from "../configuration/immersive-map-settings.ts";
 import { type SceneSettings, type ShadowSettings, shadowNearCoverageMeters, shadowStrength } from "../configuration/scene-settings.ts";
 import { type ImmersiveMapZoomCurve, zoomCurve, zoomCurveValue } from "../configuration/zoom-curve.ts";
 import { ImmersiveMapProjection } from "../geo/immersive-map-projection.ts";
@@ -15,13 +14,14 @@ import type { Vec2, Vec3 } from "../math/vec.ts";
 import { ShadowFrameState } from "./shadow-frame-state.ts";
 import { ShadowFrameStateResolver } from "./shadow-frame-state-resolver.ts";
 import { ShadowCascadeUniform } from "./shadow-uniform.ts";
+import { daySettings } from "../testing/day-settings.ts";
 
 const R = ShadowFrameStateResolver;
 const equatorCenter: Vec2 = [0.5, 0.5];
 const renderMapSize = 2.0 * Math.PI * 0.14 * 2 ** 16;
 const zoom = 16.0;
 const unitsPerMeter = ImmersiveMapProjection.worldUnitsPerMeter(0, renderMapSize);
-const defaultScene = ImmersiveMapSettings.default.scene;
+const defaultScene = daySettings.scene;
 
 const length3 = (v: Vec3) => Math.hypot(v[0], v[1], v[2]);
 const metersOf = (cameraDistances: number, eye: Vec3) => (cameraDistances * length3(eye)) / unitsPerMeter;

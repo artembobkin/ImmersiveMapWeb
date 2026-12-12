@@ -8,30 +8,17 @@
 // crate's, so its tests stay there.
 
 import { describe, expect, test } from "vitest";
-import {
-  applyTheme,
-  defaultLabelOpacity,
-  defaultLayerStyles,
-  defaultLabelStyles,
-  defaultTheme,
-  labelOpacityFrame,
-  routeShieldAppearance,
-  themeBaseColors,
-  themesPrepareAlike,
-  treeFillStyle,
-} from "./theme.ts";
+import { applyTheme, labelOpacityFrame, themeBaseColors, themesPrepareAlike } from "./theme.ts";
 import { zoomCurve } from "../configuration/zoom-curve.ts";
-import { ImmersiveMapSettings } from "../configuration/immersive-map-settings.ts";
-import { nightStyleFile } from "../style-file/presets/night.ts";
+import { daySettings, nightSettings } from "../testing/day-settings.ts";
 
-/** The night the engine ships, a style file (`nightStyleFile`), and its style and theme. */
-const nightSettings = ImmersiveMapSettings.default.styleFile(nightStyleFile);
+/** The theme of the night the engine ships, a style file (`nightStyleFile`). */
 const nightTheme = nightSettings.data.mapStyle.theme;
 
 describe("the night palette", () => {
   /** The night is its own palette, baked into its own tiles: a dark land and water, light grey labels, the biomes sunk. */
   test("the night palette is dark and its own identity", () => {
-    const day = defaultTheme;
+    const day = daySettings.data.mapStyle.theme;
     const night = nightTheme;
     expect(themesPrepareAlike(night, day)).toBe(false);
     expect(night.layers.land[0] + night.layers.land[1] + night.layers.land[2]).toBeLessThan(0.5);
@@ -69,11 +56,11 @@ describe("the night palette", () => {
 
   /** The night is the map's, not the planet's: the globe wears the day's palette. */
   test("the globe of the night is the day's", () => {
-    expect(nightTheme.globeLayers).toEqual(defaultTheme.layers);
-    expect(nightTheme.globeLabels).toEqual(defaultTheme.labels);
-    expect(defaultTheme.globeLayers).toBeNull();
-    expect(defaultTheme.globeLabels).toBeNull();
-    expect(themeBaseColors(nightTheme).northCap).toEqual(defaultTheme.layers.water);
+    expect(nightTheme.globeLayers).toEqual(daySettings.data.mapStyle.theme.layers);
+    expect(nightTheme.globeLabels).toEqual(daySettings.data.mapStyle.theme.labels);
+    expect(daySettings.data.mapStyle.theme.globeLayers).toBeNull();
+    expect(daySettings.data.mapStyle.theme.globeLabels).toBeNull();
+    expect(themeBaseColors(nightTheme).northCap).toEqual(daySettings.data.mapStyle.theme.layers.water);
   });
 });
 
@@ -81,38 +68,38 @@ describe("the theme", () => {
   /** `applyTheme` is a copy with the changes: the original is untouched. */
   test("apply makes a changed copy", () => {
     const water = [0.2, 0.4, 0.8, 1] as const;
-    const recoloured = applyTheme(defaultTheme, (theme) => {
+    const recoloured = applyTheme(daySettings.data.mapStyle.theme, (theme) => {
       theme.layers.water = [...water];
     });
-    expect(defaultTheme.layers.water).toEqual([0.647, 0.812, 0.945, 1.0]);
+    expect(daySettings.data.mapStyle.theme.layers.water).toEqual([0.647, 0.812, 0.945, 1.0]);
     expect(recoloured.layers.water).toEqual(water);
     // The colours are the frame's palette's: the tiles are the same.
-    expect(themesPrepareAlike(defaultTheme, recoloured)).toBe(true);
+    expect(themesPrepareAlike(daySettings.data.mapStyle.theme, recoloured)).toBe(true);
     expect(Object.isFrozen(recoloured.layers.water)).toBe(true);
   });
 
   /** What no tile paints comes from the same palette as the tiles. */
   test("the base colours are the theme's land, water and ice", () => {
-    const base = themeBaseColors(defaultTheme);
-    expect(base.map).toEqual(defaultTheme.layers.land);
-    expect(base.northCap).toEqual(defaultTheme.layers.water);
-    expect(base.southCap).toEqual(defaultTheme.layers.ice);
+    const base = themeBaseColors(daySettings.data.mapStyle.theme);
+    expect(base.map).toEqual(daySettings.data.mapStyle.theme.layers.land);
+    expect(base.northCap).toEqual(daySettings.data.mapStyle.theme.layers.water);
+    expect(base.southCap).toEqual(daySettings.data.mapStyle.theme.layers.ice);
   });
 
-  test("the extrusion is on by default", () => {
-    expect(defaultTheme.features.buildingExtrusion).toBe(true);
+  test("the day extrudes its buildings", () => {
+    expect(daySettings.data.mapStyle.theme.features.buildingExtrusion).toBe(true);
   });
 
   test("the values drawn at frame time leave the prepared tiles alike", () => {
-    const shaded = applyTheme(defaultTheme, (theme) => {
+    const shaded = applyTheme(daySettings.data.mapStyle.theme, (theme) => {
       theme.hillshade.intensity = 0;
       theme.terrainOcclusion.isEnabled = false;
     });
-    expect(themesPrepareAlike(defaultTheme, shaded)).toBe(true);
-    const signedZero = applyTheme(defaultTheme, (theme) => {
+    expect(themesPrepareAlike(daySettings.data.mapStyle.theme, shaded)).toBe(true);
+    const signedZero = applyTheme(daySettings.data.mapStyle.theme, (theme) => {
       theme.labels.town.haloEm = -0;
     });
-    const positiveZero = applyTheme(defaultTheme, (theme) => {
+    const positiveZero = applyTheme(daySettings.data.mapStyle.theme, (theme) => {
       theme.labels.town.haloEm = 0;
     });
     expect(themesPrepareAlike(signedZero, positiveZero)).toBe(true);
@@ -120,7 +107,7 @@ describe("the theme", () => {
 
   test("the JSON of a theme is the same theme", () => {
     expect(JSON.parse(JSON.stringify(nightTheme))).toEqual(nightTheme);
-    expect(Object.keys(defaultTheme)).toEqual([
+    expect(Object.keys(daySettings.data.mapStyle.theme)).toEqual([
       "labels",
       "globeLabels",
       "labelVisibility",
@@ -133,23 +120,15 @@ describe("the theme", () => {
       "terrainOcclusion",
       "labelOpacity",
     ]);
-    expect(defaultLayerStyles.trees.wood).toEqual(treeFillStyle({ spacingMetres: 9, heightMetres: [7, 11] }));
-    expect(defaultLabelStyles.city.sizePoints).toBe(15);
+    expect(daySettings.data.mapStyle.theme.layers.trees.wood).toEqual({ spacingMetres: 9, minimumHeightMetres: 7, maximumHeightMetres: 11, roadClearanceMetres: 3 });
+    expect(daySettings.data.mapStyle.theme.labels.city.sizePoints).toBe(15);
   });
 
-  test("a route sign keeps its values within their ranges", () => {
-    const sign = routeShieldAppearance({ fillColor: [1, 0, 0], textColor: [1, 1, 1], borderEm: -1, headerFraction: 2 });
-    expect(sign.borderColor).toEqual([1, 0, 0]);
-    expect(sign.borderEm).toBe(0);
-    expect(sign.headerFraction).toBe(0.5);
-    expect(sign.shape).toBe("rectangle");
-  });
 });
 
 describe("the labels' opacity", () => {
-  test("the default leaves every label at its own opacity", () => {
-    expect(labelOpacityFrame(defaultLabelOpacity, 12)).toEqual({ names: 1, pois: 1 });
-    expect(defaultTheme.labelOpacity).toEqual(defaultLabelOpacity);
+  test("the day leaves every label at its own opacity", () => {
+    expect(labelOpacityFrame(daySettings.data.mapStyle.theme.labelOpacity, 12)).toEqual({ names: 1, pois: 1 });
   });
 
   test("the curves are read at the zoom and held to the unit range", () => {

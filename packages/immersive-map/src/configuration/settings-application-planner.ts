@@ -162,7 +162,7 @@ export function planSettingsApplication(
   // than the deepest keeps) and the prepared tiles' namespace: the web map
   // builds its tile workers again for it, behind the tiles on screen. The
   // rest of the coverage is read per frame.
-  if (resolvedMaximumZoomLevel(previous.tiles.coverage) !== resolvedMaximumZoomLevel(next.tiles.coverage)) {
+  if (resolvedMaximumZoomLevel(previous.tiles) !== resolvedMaximumZoomLevel(next.tiles)) {
     mark("tiles", ["invalidateCaches", "rebuildPreparedData"]);
   } else if (differ(previous.tiles.coverage, next.tiles.coverage)) {
     mark("tiles", ["liveApply"]);

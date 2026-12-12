@@ -9,7 +9,9 @@
 //! paths the TypeScript imports them by and the assets into `assets` beside
 //! the package's own, and the schema's table into `src/style-file/schema.ts` (its comments into
 //! `schema-docs.ts`)
-//! with the core's example file beside it (`src/style-file/testdata`), all
+//! with the core's example file and the settings of the day and the night
+//! beside it (`src/style-file/testdata`), and the two style files the
+//! engines ship as modules of their bytes (`src/style-file/presets`), all
 //! where git ignores them, the way `npm run build:wasm` writes src/wasm:
 //!   cargo run -p core-sync              (npm run core, or npm run shaders)
 //!   cargo run -p core-sync -- --force   (the same, discarding edits made here)
@@ -78,18 +80,22 @@ fn counted() -> String {
     format!("{} shaders, {assets} {} and the .imstyle schema", map_shaders::SHADERS.len(), if assets == 1 { "asset" } else { "assets" })
 }
 
-/// The looks the standard ships (`map_style_file::presets`), each a
-/// TypeScript module of the file's bytes in base64, so a map reads one
-/// without a request and a bundler leaves out what a map does not import.
-fn style_file_preset_modules() -> [(&'static str, String); 1] {
-    let header = "// Written by crates/core-sync from ImmersiveMapCore's crates/map-style-file/presets. Change\n// the preset there, never here.\n";
-    [(
-        "src/style-file/presets/night-bytes.ts",
-        format!(
-            "{header}\n/** The night, `presets/night.imstyle`, in base64. */\nexport const nightStyleFileBase64 = \"{}\";\n",
-            base64(map_style_file::presets::NIGHT_FILE)
+/// The two style files the engines ship (`map_style_file::presets`), the
+/// day and the night, each a TypeScript module of the file's bytes in
+/// base64, so a map reads one without a request and a bundler leaves out
+/// the one a map does not import.
+fn style_file_preset_modules() -> [(&'static str, String); 2] {
+    let header = "// Written by crates/core-sync from ImmersiveMapCore's crates/map-style-file/presets. Change\n// the file there, never here.\n";
+    [
+        (
+            "src/style-file/presets/day-bytes.ts",
+            format!("{header}\n/** The day, `presets/day.imstyle`, in base64. */\nexport const dayStyleFileBase64 = \"{}\";\n", base64(map_style_file::presets::DAY_FILE)),
         ),
-    )]
+        (
+            "src/style-file/presets/night-bytes.ts",
+            format!("{header}\n/** The night, `presets/night.imstyle`, in base64. */\nexport const nightStyleFileBase64 = \"{}\";\n", base64(map_style_file::presets::NIGHT_FILE)),
+        ),
+    ]
 }
 
 /// The bytes in base64, with padding.
@@ -161,10 +167,11 @@ fn main() -> ExitCode {
         core.insert(path.into(), Box::leak(module.into_boxed_str()).as_bytes());
     }
     core.insert("src/style-file/testdata/example.imstyle".into(), map_style_file::example::FILE);
-    core.insert("src/style-file/testdata/example.json".into(), map_style_file::example::PATCH.as_bytes());
-    // The standard's default of every setting, which the engine's defaults are tested against.
-    core.insert("src/style-file/testdata/defaults.json".into(), map_style_file::DEFAULTS.as_bytes());
-    // The looks the standard ships, each a style file the package carries in its code.
+    core.insert("src/style-file/testdata/example.json".into(), map_style_file::example::SETTINGS.as_bytes());
+    // The settings of the two files the engines ship, as the tests read them.
+    core.insert("src/style-file/testdata/day.json".into(), map_style_file::presets::DAY_SETTINGS.as_bytes());
+    core.insert("src/style-file/testdata/night.json".into(), map_style_file::presets::NIGHT_SETTINGS.as_bytes());
+    // The two files the engines ship, each a style file the package carries in its code.
     for (path, module) in style_file_preset_modules() {
         core.insert(path.into(), Box::leak(module.into_boxed_str()).as_bytes());
     }

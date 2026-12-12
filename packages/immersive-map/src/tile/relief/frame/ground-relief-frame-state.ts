@@ -4,7 +4,7 @@
 import { CameraTerrainFollow } from "../../../camera/relief/camera-terrain-follow.ts";
 import { groundReliefTileZoom, type GroundReliefSettings } from "../../../configuration/tile-settings.ts";
 import type { Vec2, Vec3 } from "../../../math/vec.ts";
-import { defaultHillshade, defaultTerrainOcclusion, type ImmersiveMapHillshade, type ImmersiveMapTerrainOcclusion } from "../../../style/theme.ts";
+import type { ImmersiveMapHillshade, ImmersiveMapTerrainOcclusion } from "../../../style/theme.ts";
 import type { FlatRingBand } from "../../visibility/flat-ring-rules.ts";
 import { TileCoverageZoomPolicy } from "../../visibility/tile-coverage-zoom-policy.ts";
 import { GroundReliefOcclusionKey } from "../store/ground-relief-occlusion.ts";
@@ -81,9 +81,9 @@ export class GroundReliefFrameState {
   constructor(
     readonly store: GroundReliefStore,
     settings: GroundReliefSettings,
-    deepestTileZoom = 15,
-    hillshade: ImmersiveMapHillshade = defaultHillshade,
-    occlusion: ImmersiveMapTerrainOcclusion = defaultTerrainOcclusion,
+    deepestTileZoom: number,
+    hillshade: ImmersiveMapHillshade,
+    occlusion: ImmersiveMapTerrainOcclusion,
   ) {
     this.configuredExaggeration = settings.exaggeration;
     this.appearZoom = settings.appearZoom;

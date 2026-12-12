@@ -35,7 +35,7 @@ import { GlobeCapSubsystem, GlobeVectorSurfaceSubsystem } from "../globe/globe-r
 import { GlobeSunDirection } from "../globe/globe-sun-direction.ts";
 import { type Mat4, mat4Multiply } from "../math/matrix.ts";
 import { SphereTilePipelines } from "../tile/pipelines/tile-sphere-pipeline.ts";
-import { ImmersiveMapSettings } from "../configuration/immersive-map-settings.ts";
+import { ImmersiveMapSettings, type ImmersiveMapSettingsSource } from "../configuration/immersive-map-settings.ts";
 import { type GpuContext, createGpuContext } from "../render/core/gpu-context.ts";
 import { frameClearColor } from "../render/frame-clear-color.ts";
 import { type FrameSetup, FrameEngine } from "../render/frame-engine.ts";
@@ -134,8 +134,13 @@ import { TileTraceLoaderObserver, type TileTraceRecorder } from "../render/debug
 export interface ImmersiveMapOptions {
   /** The element the map's canvas fills. */
   readonly container: HTMLElement;
-  /** `ImmersiveMapSettings.default` when left out. */
-  readonly settings?: ImmersiveMapSettings;
+  /**
+   * What the map draws by: a style file's bytes (`dayStyleFile`,
+   * `nightStyleFile`, a file of the studio's), or settings made of one
+   * (`ImmersiveMapSettings.fromStyleFile(file)` and its modifiers). A map
+   * has no settings of its own, so there is no map without them.
+   */
+  readonly settings: ImmersiveMapSettingsSource;
   /** A PMTiles archive in place of the settings' (`ImmersiveMapSettings.tileArchive`), resolved against the page. */
   readonly url?: string;
   /** Where the camera opens, the renderer's own start (Moscow's centre) when left out. */
@@ -465,7 +470,7 @@ export class ImmersiveMapRenderer {
    * later, and the tiles read meanwhile land then.
    */
   private static async build(options: ImmersiveMapBuildOptions): Promise<ImmersiveMapRenderer> {
-    let settings = options.settings ?? ImmersiveMapSettings.default;
+    let settings = ImmersiveMapSettings.of(options.settings);
     if (options.url !== undefined) settings = settings.tileArchive(options.url, settings.tiles.network.tileRequestHeaders);
     // The coverage plans by the archive's depth as last read (the Swift `resolvingArchiveDepth`).
     settings = settings.resolvingArchiveDepth(tileSourceDepth(settings.tiles.network, location.href, new TileArchiveDepths()));
@@ -782,7 +787,7 @@ export class ImmersiveMapRenderer {
         container: options.container,
         camera: this.camera,
         ...(options.camera === undefined ? {} : { initialCameraPosition: cameraPositionFromOption(options.camera) }),
-        ...(cameraControls.maximumPitch === undefined ? {} : { maximumPitch: cameraControls.maximumPitch }),
+        maximumPitch: cameraControls.maximumPitch ?? settings.camera.maximumPitch,
       });
       // Hidden with the controls, and shown again in place (`ControlsSettings.isHidden`).
       this.cameraControlPanel.setEnabled(!settings.controls.isHidden);
@@ -896,7 +901,7 @@ export class ImmersiveMapRenderer {
     }
     this.pinsGpu = pins.gpu;
     this.pinShape = pins.shape;
-    this.pinsRenderer = new PinsRenderer(this.settings.pins, pins.gpu, pins.shape);
+    this.pinsRenderer = new PinsRenderer(this.settings.pins, this.settings.data.labels.base, pins.gpu, pins.shape);
     this.engine.register(new PinRenderSubsystem(() => this.pinsRenderer!, () => this.pins, () => this.pinFrame));
     this.pins.markSnapshotDirty();
     this.selectionHandler.handleFeatureDidChange();
@@ -940,7 +945,7 @@ export class ImmersiveMapRenderer {
       // assumed keeps its workers.
       // The map applies the depth as settings, which the planner reads.
       if (this.onArchiveDepthChange !== undefined) this.onArchiveDepthChange(next);
-      else if (resolvedMaximumZoomLevel(next.tiles.coverage) === resolvedMaximumZoomLevel(this.settings.tiles.coverage)) this.currentSettings = next;
+      else if (resolvedMaximumZoomLevel(next.tiles) === resolvedMaximumZoomLevel(this.settings.tiles)) this.currentSettings = next;
       else this.rebuildTiles(next);
     };
   }
@@ -1036,7 +1041,7 @@ export class ImmersiveMapRenderer {
     if (gpu === undefined || renderer === undefined || this.pinShape === undefined || renderer.settings === settings.pins) return;
     if (deepEqual(renderer.settings, settings.pins)) return;
     gpu.resetAtlases();
-    this.pinsRenderer = new PinsRenderer(settings.pins, gpu, this.pinShape);
+    this.pinsRenderer = new PinsRenderer(settings.pins, settings.data.labels.base, gpu, this.pinShape);
     this.pins.markSnapshotDirty();
     this.selectionHandler.handleFeatureDidChange();
   }
@@ -1418,7 +1423,7 @@ export class ImmersiveMapRenderer {
         this.followedCamera = renderCamera;
         renderCamera.setTerrainFollow(
           relief.state.makeTerrainFollow(
-            (zoom) => TileCoverageZoomPolicy.resolve(zoom, "flat", resolvedMaximumZoomLevel(settings.tiles.coverage)).baseZoom,
+            (zoom) => TileCoverageZoomPolicy.resolve(zoom, "flat", resolvedMaximumZoomLevel(settings.tiles)).baseZoom,
             settings.presentation.globeRadiusScale,
             () => renderCamera.currentCameraState().zoom,
           ),
@@ -1449,7 +1454,7 @@ export class ImmersiveMapRenderer {
     const visibleContent = this.visibility.resolve({
       cameraFrameState: cameraFrame,
       resolvedPresentation: presentation,
-      coverage: settings.tiles.coverage,
+      tiles: settings.tiles,
       reliefHeights,
       // The ring rules are the debug panel's: an edited rule re-runs the coverage like a camera change would.
       ...(debugControls === undefined ? {} : { ruleSets: debugControls.ringRuleSets }),
@@ -1531,7 +1536,11 @@ export class ImmersiveMapRenderer {
       clearColor: frameClearColor(transition, settings.presentation, settings.scene.space, themeBaseColors(settings.data.mapStyle.theme).map),
       // The road names hide behind the buildings from their zoom on, on the
       // flat map: the overlay tests them against the world's depth.
-      keepsSceneDepth: this.labelGpu !== undefined && presentation.renderSurfaceMode === "flat" && cameraFrame.planningZoom >= settings.data.labels.road.hidesBehindBuildingsFromZoom,
+      keepsSceneDepth:
+        this.labelGpu !== undefined &&
+        presentation.renderSurfaceMode === "flat" &&
+        settings.data.labels.road.hidesBehindBuildingsFromZoom !== null &&
+        cameraFrame.planningZoom >= settings.data.labels.road.hidesBehindBuildingsFromZoom,
     };
     this.sceneState = {
       settings,

@@ -13,7 +13,6 @@
 import { describe, expect, test } from "vitest";
 import { DRAW_RECORD_BYTES } from "../../render/core/draw-parameters.ts";
 import type { FrameContext } from "../../render/frame-engine.ts";
-import { defaultLabelStyles, labelAppearance } from "../../style/theme.ts";
 import { makePlaceTile } from "../../tile/placement/place-tile.ts";
 import type { PreparedLabelTextStyle, RouteShieldRunStyle, SurfaceLabelRecord } from "../../tile/store/prepared-labels.ts";
 import type { GpuTile } from "../../tile/store/tile-gpu.ts";
@@ -22,6 +21,7 @@ import type { LabelGpu } from "../drawers/label-gpu.ts";
 import { SurfaceLabelDepth, SurfaceLabelScale } from "../surface/surface-label-selection.ts";
 import type { BaseLabelPrepare } from "./base-label-prepare.ts";
 import { type LabelDrawFrame, ScreenLabelSubsystem, SurfaceLabelSubsystem, type SurfaceLabelFrame } from "./label-render-subsystems.ts";
+import { daySettings, labelAppearance } from "../../testing/day-settings.ts";
 
 const FLOATS = DRAW_RECORD_BYTES / 4;
 
@@ -292,7 +292,7 @@ describe("SurfaceLabelSubsystem draws", () => {
 // soften.
 describe("the built-in labels", () => {
   test("are laid over the map softly", () => {
-    const labels = defaultLabelStyles;
+    const labels = daySettings.data.mapStyle.theme.labels;
     for (const [name, appearance] of [
       ["city", labels.city],
       ["town", labels.town],

@@ -2,15 +2,12 @@
 // SPDX-License-Identifier: MIT
 
 import { describe, expect, test } from "vitest";
-import { applyTheme, defaultMapStyle, defaultTheme, protomapsBasemapMapStyle, type ProtomapsBasemapMapStyle, themesPrepareAlike } from "../../style/theme.ts";
-import { TilePalette } from "../../wasm/frame_wasm/frame_wasm.js";
-import { stylesPrepareAlike, themePaletteValues, tilePaletteOf } from "./tile-palette.ts";
+import { applyTheme, protomapsBasemapMapStyle, type ProtomapsBasemapMapStyle, themesPrepareAlike } from "../../style/theme.ts";
+import { stylesPrepareAlike, tilePaletteOf } from "./tile-palette.ts";
 import { TilePaletteLooks, writePaletteRgb } from "./tile-palette-layout.ts";
-import { ImmersiveMapSettings } from "../../configuration/immersive-map-settings.ts";
-import { nightStyleFile } from "../../style-file/presets/night.ts";
+import { daySettings, nightSettings } from "../../testing/day-settings.ts";
 
-/** The night the engine ships, a style file (`nightStyleFile`), and its style and theme. */
-const nightSettings = ImmersiveMapSettings.default.styleFile(nightStyleFile);
+/** The style and the theme of the night the engine ships, a style file (`nightStyleFile`). */
 const nightMapStyle = nightSettings.data.mapStyle;
 const nightTheme = nightMapStyle.theme;
 
@@ -24,15 +21,15 @@ const resolved = (mapStyle: ProtomapsBasemapMapStyle, handover = 1, zoom = 12): 
 };
 
 describe("the frame's palette", () => {
-  test("a theme of the app's own is the built-in style's palette in its colours", () => {
-    const sameAsDay = protomapsBasemapMapStyle(applyTheme(defaultTheme, () => undefined));
-    expect(resolved(sameAsDay)).toEqual(resolved(defaultMapStyle));
+  test("a theme of the app's own is the file's palette in its colours", () => {
+    const sameAsDay = protomapsBasemapMapStyle(applyTheme(daySettings.data.mapStyle.theme, () => undefined));
+    expect(resolved(sameAsDay)).toEqual(resolved(daySettings.data.mapStyle));
     const recoloured = protomapsBasemapMapStyle(
-      applyTheme(defaultTheme, (draft) => {
+      applyTheme(daySettings.data.mapStyle.theme, (draft) => {
         draft.layers.water = [0.12, 0.34, 0.56, 1];
       }),
     );
-    const day = resolved(defaultMapStyle);
+    const day = resolved(daySettings.data.mapStyle);
     const theirs = resolved(recoloured);
     expect(theirs).not.toEqual(day);
     expect(theirs.length).toBe(day.length);
@@ -40,43 +37,26 @@ describe("the frame's palette", () => {
   });
 
   test("the engine's colours come first: transparent, then the debug border's red", () => {
-    const day = resolved(defaultMapStyle);
+    const day = resolved(daySettings.data.mapStyle);
     expect(day.slice(0, 8)).toEqual([0, 0, 0, 0, 1, 0, 0, 1]);
   });
 
   test("the night's globe wears the day's ground, handed over to the night's with the air", () => {
     const night = nightMapStyle;
     expect(resolved(night, 0)).not.toEqual(resolved(night, 1));
-    expect(resolved(defaultMapStyle, 0, 12)).not.toEqual(resolved(night, 1));
+    expect(resolved(daySettings.data.mapStyle, 0, 12)).not.toEqual(resolved(night, 1));
   });
 
-  test("a theme sent by its parts is the built-in style's palette, the night's labels and signs included", () => {
-    const nightByParts = protomapsBasemapMapStyle(applyTheme(nightTheme, (draft) => void (draft.hillshade.intensity = 0.123)));
-    expect(themePaletteValues(nightByParts.theme).length, "the theme's values and fourteen a route sign").toBe(themePaletteValues(defaultTheme).length);
-    // The night's derived colours are worked out in doubles here and in floats in the core: equal to a float's last bit.
-    const [byParts, builtIn] = [resolved(nightByParts, 0.4, 3), resolved(nightMapStyle, 0.4, 3)];
-    expect(byParts.length).toBe(builtIn.length);
-    expect(Math.max(...byParts.map((value, index) => Math.abs(value - builtIn[index]!)))).toBeLessThan(1e-6);
-  });
-
-  test("every value the core reads of a theme is a value of the theme", () => {
-    // A path the theme does not have would be sent as zeros: every field is there, of its length.
-    const paths = TilePalette.themeFields().split("\n");
-    expect(paths.length).toBeGreaterThan(100);
-    for (const line of paths) {
-      const [count, path] = line.split(":") as [string, string];
-      const value = path.split(".").reduce<unknown>((at, key) => (at as Record<string, unknown> | null | undefined)?.[key], nightTheme);
-      if (count === "?") expect(value, path).not.toBeNull();
-      else if (count === "1") expect(typeof value, path).toBe("number");
-      else expect((value as readonly number[]).length, path).toBe(Number(count));
-    }
+  test("a value the palette does not read leaves the palette as it is", () => {
+    const shaded = protomapsBasemapMapStyle(applyTheme(nightTheme, (draft) => void (draft.hillshade.intensity = 0.123)));
+    expect(resolved(shaded, 0.4, 3)).toEqual(resolved(nightMapStyle, 0.4, 3));
   });
 
   test("a label's and a sign's colour is a colour of the palette", () => {
-    const day = resolved(defaultMapStyle);
+    const day = resolved(daySettings.data.mapStyle);
     const recoloured = resolved(
       protomapsBasemapMapStyle(
-        applyTheme(defaultTheme, (draft) => {
+        applyTheme(daySettings.data.mapStyle.theme, (draft) => {
           draft.labels.city.fillColor = [0.9, 0.1, 0.2];
           draft.labels.addressFillColor = [0.3, 0.6, 0.9];
         }),
@@ -94,30 +74,30 @@ describe("the frame's palette", () => {
 
 describe("stylesPrepareAlike", () => {
   test("the night draws from the day's tiles: it is colours alone", () => {
-    expect(themesPrepareAlike(defaultTheme, nightTheme), "the themes' own answer keeps the alphas").toBe(false);
-    expect(stylesPrepareAlike(defaultTheme, nightTheme)).toBe(true);
+    expect(themesPrepareAlike(daySettings.data.mapStyle.theme, nightTheme), "the themes' own answer keeps the alphas").toBe(false);
+    expect(stylesPrepareAlike(daySettings.data.mapStyle.theme, nightTheme)).toBe(true);
   });
 
   test("a recolour keeps the tiles, and a change of what they are prepared by does not", () => {
-    const recoloured = applyTheme(defaultTheme, (draft) => {
+    const recoloured = applyTheme(daySettings.data.mapStyle.theme, (draft) => {
       draft.labels.town.fillColor = [0.5, 0.1, 0.1];
       draft.labels.poiCategories.food = [0.1, 0.5, 0.1];
       draft.globeLabels = structuredClone(nightTheme.labels) as typeof draft.globeLabels;
       const sign = draft.routeShields.rules.find((rule) => rule.appearance !== null)?.appearance;
       if (sign) sign.fillColor = [0.1, 0.1, 0.5];
     });
-    expect(themesPrepareAlike(defaultTheme, recoloured)).toBe(true);
-    expect(stylesPrepareAlike(defaultTheme, recoloured)).toBe(true);
-    const resized = applyTheme(defaultTheme, (draft) => void (draft.labels.town.sizePoints += 1));
-    expect(stylesPrepareAlike(defaultTheme, resized)).toBe(false);
+    expect(themesPrepareAlike(daySettings.data.mapStyle.theme, recoloured)).toBe(true);
+    expect(stylesPrepareAlike(daySettings.data.mapStyle.theme, recoloured)).toBe(true);
+    const resized = applyTheme(daySettings.data.mapStyle.theme, (draft) => void (draft.labels.town.sizePoints += 1));
+    expect(stylesPrepareAlike(daySettings.data.mapStyle.theme, resized)).toBe(false);
     // A colour made translucent changes which fills are opaque: the palette's layout.
-    const translucent = applyTheme(defaultTheme, (draft) => void (draft.layers.water = [0.6, 0.8, 0.9, 0.5]));
-    expect(stylesPrepareAlike(defaultTheme, translucent)).toBe(false);
-    const banded = applyTheme(defaultTheme, (draft) => {
+    const translucent = applyTheme(daySettings.data.mapStyle.theme, (draft) => void (draft.layers.water = [0.6, 0.8, 0.9, 0.5]));
+    expect(stylesPrepareAlike(daySettings.data.mapStyle.theme, translucent)).toBe(false);
+    const banded = applyTheme(daySettings.data.mapStyle.theme, (draft) => {
       const sign = draft.routeShields.rules.find((rule) => rule.appearance !== null && rule.appearance.headerColor === null)?.appearance;
       if (sign) sign.headerColor = [1, 0, 0];
     });
-    expect(stylesPrepareAlike(defaultTheme, banded), "a band is the sign's shape").toBe(false);
+    expect(stylesPrepareAlike(daySettings.data.mapStyle.theme, banded), "a band is the sign's shape").toBe(false);
   });
 });
 

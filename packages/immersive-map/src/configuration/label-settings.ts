@@ -1,24 +1,22 @@
 // Copyright (c) 2025-2026 Artem Bobkin.
 // SPDX-License-Identifier: MIT
 
-import { deepFreeze, mergeOptions } from "./deep.ts";
-import type { Options } from "./deep.ts";
-
 /**
  * The language the map's names are shown in, by its code (`"en"`, `"pl"`,
  * `"pt-BR"`), normalized: trimmed, `_` written `-`, in lower case, and
  * English when empty. The tiles' names are looked up by the code's
  * language part (`pt` of `pt-br`).
  *
- * With the system's glyphs (`LabelGlyphs`, the default) a name is drawn in
+ * With the system's glyphs (`LabelGlyphs.system`) a name is drawn in
  * whatever script it is written in. The baked atlases have Latin and
  * Cyrillic letters only: with them a name in another alphabet (Japanese,
  * Chinese, Arabic, Greek and the rest) cannot be drawn, so the label falls
  * back as `LabelFallbackPolicy` says, to the English name on an
  * international map.
  *
- * The default is `LabelLanguage.system`, the language of the person using
- * the map.
+ * A style file that names no language (`LabelSettings.language` of null)
+ * asks for `LabelLanguage.system`, the language of the person using the
+ * map.
  */
 export interface LabelLanguage {
   readonly code: string;
@@ -77,15 +75,14 @@ const vietnamese = labelLanguage("vi");
  * `"nb"`): its language part alone, since the tiles name a place by
  * language and not by region. Chinese keeps its script, the one the region
  * writes in when the tag names none, and the two written Norwegians are the
- * tiles' one. English for no tag, or one that is no language.
+ * tiles' one. A tag that is no language is taken as the code it is.
  */
-function systemLabelLanguage(tag: string | undefined): LabelLanguage {
-  if (tag === undefined) return english;
+function systemLabelLanguage(tag: string): LabelLanguage {
   let locale: Intl.Locale;
   try {
     locale = new Intl.Locale(tag);
   } catch {
-    return english;
+    return labelLanguage(tag);
   }
   switch (locale.language) {
     case "zh":
@@ -103,13 +100,14 @@ export const LabelLanguage = Object.freeze({
 
   /**
    * The language of the person using the map: the first of the browser's
-   * languages (`navigator.languages`), English where there is no browser.
-   * The default of the settings. Set a language explicitly for a map that
-   * reads the same for everyone.
+   * languages (`navigator.languages`), the locale of the runtime where
+   * there is no browser. What a style file whose `labels.language` is null
+   * shows the names in (`resolvedLabelLanguage`). Set a language explicitly
+   * for a map that reads the same for everyone.
    */
   get system(): LabelLanguage {
     const browser = typeof navigator === "undefined" ? undefined : navigator;
-    return systemLabelLanguage(browser?.languages?.[0] ?? browser?.language);
+    return systemLabelLanguage(browser?.languages?.[0] ?? browser?.language ?? new Intl.DateTimeFormat().resolvedOptions().locale);
   },
 
   /** The map's language for a language tag of the system's, as `system` reads the browser's. */
@@ -204,7 +202,7 @@ export const LabelLanguage = Object.freeze({
  *   system has a font for: Chinese, Arabic or Hindi as the system writes
  *   them. The glyphs are drawn as the map first shows them, and nothing of
  *   them ships with the page. The text looks as the system's does, so it
- *   differs from one system to another. The default. A browser whose
+ *   differs from one system to another. A browser whose
  *   workers have no canvas (no `OffscreenCanvas`) gets the baked glyphs.
  * - `baked`: the two atlases shipped with the package, Noto Sans in Latin
  *   and Cyrillic, the same on every system.
@@ -237,18 +235,18 @@ export interface LabelBaseSettings {
    * Collision grid cell in layout points. In points rather than device
    * pixels so that label density per unit of perceived screen area is the
    * same on every display: in pixels, a 3x phone would pack 2.25 times as
-   * many labels into a physically smaller screen. 16 by default.
+   * many labels into a physically smaller screen. 16 in the day's file.
    */
   readonly gridCellSizePoints: number;
-  /** How long a label takes to fade in, in seconds. 0.15 by default. */
+  /** How long a label takes to fade in, in seconds. 0.15 in the day's file. */
   readonly fadeInSeconds: number;
-  /** How long a label takes to fade out, in seconds. 0.25 by default. */
+  /** How long a label takes to fade out, in seconds. 0.25 in the day's file. */
   readonly fadeOutSeconds: number;
   /**
    * The least clear space between two point labels, in layout points: a
    * label is kept only where its box, grown by half of this on every side,
    * meets no other. At zero the labels pack edge to edge and a busy street
-   * reads as one block of text. 10 by default.
+   * reads as one block of text. 10 in the day's file.
    */
   readonly collisionSpacingPoints: number;
   /**
@@ -259,7 +257,7 @@ export interface LabelBaseSettings {
    * with the map instead of lying over it like stickers. The collisions
    * measure the shrunk labels. 1 keeps every label at its size. Read once,
    * when the map is created, like the fades. The debug panel can move it
-   * while the map runs. 0.75 by default.
+   * while the map runs. 0.75 in the day's file.
    */
   readonly perspectiveMinimumScale: number;
   /**
@@ -269,23 +267,14 @@ export interface LabelBaseSettings {
    * at. Measured from the camera to the label's anchor, so on a tilted map
    * the detail at the foot of the frame shows and the detail up the street
    * does not, whatever the zoom. On the flat map. On the globe the tiles
-   * alone decide. The debug panel can move it while the map runs. 400 by
-   * default.
+   * alone decide. The debug panel can move it while the map runs. 400 in the
+   * day's file.
    */
   readonly localDetailMaximumDistanceMeters: number;
 }
 
-export const defaultLabelBaseSettings: LabelBaseSettings = Object.freeze({
-  gridCellSizePoints: 16,
-  fadeInSeconds: 0.15,
-  fadeOutSeconds: 0.25,
-  collisionSpacingPoints: 10,
-  perspectiveMinimumScale: 0.75,
-  localDetailMaximumDistanceMeters: 400,
-});
-
 export interface LabelRoadSettings {
-  /** The sharpest turn a road name's letters take from one to the next, in radians. A sixth of a half turn by default. */
+  /** The sharpest turn a road name's letters take from one to the next, in radians. A sixth of a half turn in the day's file. */
   readonly maxGlyphTurnRadians: number;
   /**
    * The camera zoom from which the extruded buildings and the scene models
@@ -294,17 +283,11 @@ export interface LabelRoadSettings {
    * wall behind the road leaves it whole, one in front of it cuts it. The
    * names keep their place in the collisions and their fades. On the flat
    * map only, and the frames that do it keep the world's depth for the
-   * label pass, one more full-screen depth texture. `Infinity` never paints
-   * over a road name (JSON writes it `null`). Read once, when the map is
-   * created, like the fades. 16 by default.
+   * label pass, one more full-screen depth texture. Null never paints over
+   * a road name. Read once, when the map is created, like the fades.
    */
-  readonly hidesBehindBuildingsFromZoom: number;
+  readonly hidesBehindBuildingsFromZoom: number | null;
 }
-
-export const defaultLabelRoadSettings: LabelRoadSettings = Object.freeze({
-  maxGlyphTurnRadians: Math.PI / 6,
-  hidesBehindBuildingsFromZoom: 16,
-});
 
 export interface LabelSettings {
   /**
@@ -313,7 +296,7 @@ export interface LabelSettings {
    * and collision work behind them stops, while the tiles keep their text,
    * so on brings the labels back in place. Read every frame: a change
    * prepares no tile again and keeps the renderer. A map that never shows
-   * a label turns `isPrepared` off instead. On by default.
+   * a label turns `isPrepared` off instead. On in the day's file.
    */
   readonly isEnabled: boolean;
   /**
@@ -324,29 +307,24 @@ export interface LabelSettings {
    * off for a map that never shows a label, and leave it on where the
    * labels are only hidden for a while. Baked at parse time: a change
    * prepares the tiles again, like any other label setting but `isEnabled`.
-   * On by default.
+   * On in the day's file.
    */
   readonly isPrepared: boolean;
-  /** The language of the person using the map by default (`LabelLanguage.system`). */
-  readonly language: LabelLanguage;
-  /** Where the text's glyphs come from. The system's fonts by default. */
+  /**
+   * The language the names are shown in. Null is the language of the
+   * person using the map (`LabelLanguage.system`), read when the tiles are
+   * prepared (`resolvedLabelLanguage`).
+   */
+  readonly language: LabelLanguage | null;
+  /** Where the text's glyphs come from. */
   readonly glyphs: LabelGlyphs;
-  /** International by default. */
   readonly fallbackPolicy: LabelFallbackPolicy;
   readonly base: LabelBaseSettings;
   readonly road: LabelRoadSettings;
 }
 
-export const defaultLabelSettings: LabelSettings = deepFreeze({
-  isEnabled: true,
-  isPrepared: true,
-  language: LabelLanguage.system,
-  glyphs: "system",
-  fallbackPolicy: "international",
-  base: defaultLabelBaseSettings,
-  road: defaultLabelRoadSettings,
-});
-
-export function labelSettings(options: Options<LabelSettings> = {}): LabelSettings {
-  return deepFreeze(mergeOptions(defaultLabelSettings, options));
+/** The language the map's names are shown in: the settings', or the system's where they name none. */
+export function resolvedLabelLanguage(labels: Pick<LabelSettings, "language">): LabelLanguage {
+  return labels.language ?? LabelLanguage.system;
 }
+

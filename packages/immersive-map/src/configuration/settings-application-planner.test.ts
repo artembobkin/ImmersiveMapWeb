@@ -6,16 +6,15 @@
 // `GroundFogTests`, `BuildingExtrusionToggleTests` and `NightThemeTests`.
 
 import { describe, expect, test } from "vitest";
-import { applyTheme, defaultTheme, protomapsBasemapMapStyle } from "../style/theme.ts";
-import { ImmersiveMapSettings } from "./immersive-map-settings.ts";
-import { defaultModelDepthBias, maximumModelDepthBias, modelArchiveSettings, modelDepthBias } from "./model-archive-settings.ts";
+import { applyTheme, protomapsBasemapMapStyle } from "../style/theme.ts";
+import { maximumModelDepthBias, modelDepthBias } from "./model-archive-settings.ts";
 import { planSettingsApplication } from "./settings-application-planner.ts";
 import type { ImmersiveMapSettingsApplyAction, ImmersiveMapSettingsChangeDomain } from "./settings-application-planner.ts";
 import { ImmersiveMapTilesService } from "./tiles-service.ts";
 import { zoomCurve } from "./zoom-curve.ts";
-import { nightStyleFile } from "../style-file/presets/night.ts";
+import { daySettings, modelArchiveSettings, nightSettings } from "../testing/day-settings.ts";
 
-const settings = ImmersiveMapSettings.default;
+const settings = daySettings;
 const domains = (...values: ImmersiveMapSettingsChangeDomain[]) => new Set(values);
 const actions = (...values: ImmersiveMapSettingsApplyAction[]) => new Set(values);
 
@@ -45,7 +44,7 @@ describe("planSettingsApplication", () => {
     expect(value.data.modelArchive.requestHeaders).toEqual({ Authorization: "Bearer x" });
     expect(value.data.modelArchive.memoryBudgetInBytes).toBe(1000);
     expect(value.data.modelArchive.diskCacheSizeInBytes).toBe(2000);
-    // The hosted archive by default, as in every engine.
+    // The hosted archive in the day's file, as in every engine.
     expect(settings.data.modelArchive.archiveURL).toBe(ImmersiveMapTilesService.modelArchiveURL);
     expect(value.modelArchive(null).data.modelArchive.archiveURL).toBeNull();
 
@@ -60,9 +59,9 @@ describe("planSettingsApplication", () => {
 
   /** Hiding the controls hides views over the map: nothing is rebuilt, and the debug panel stays enabled. */
   test("hiding the controls is live applied", () => {
-    const shown = settings.debugPanel();
+    const shown = settings.debugPanel(true);
     expect(shown.controls.isHidden).toBe(false);
-    const hidden = shown.controlsHidden();
+    const hidden = shown.controlsHidden(true);
     expect(hidden.debug.enableDebugPanel).toBe(true);
     const plan = planSettingsApplication(shown, hidden);
     expect(plan.changedDomains).toEqual(domains("controls"));
@@ -96,7 +95,7 @@ describe("planSettingsApplication", () => {
   });
 
   test("a post-processing FXAA change is live applied", () => {
-    const plan = planSettingsApplication(settings, settings.fxaa());
+    const plan = planSettingsApplication(settings, settings.fxaa({ isEnabled: true }));
     expect(plan.changedDomains).toEqual(domains("postProcessing"));
     expect(plan.actions).toEqual(actions("liveApply"));
     expect(plan.requiresRendererRecreation).toBe(false);
@@ -104,7 +103,7 @@ describe("planSettingsApplication", () => {
 
   /** The web map attaches the debug panel's tile status in place. */
   test("a debug panel switch applies live", () => {
-    const plan = planSettingsApplication(settings, settings.debugPanel());
+    const plan = planSettingsApplication(settings, settings.debugPanel(true));
     expect(plan.changedDomains).toEqual(domains("debug"));
     expect(plan.actions).toEqual(actions("liveApply"));
   });
@@ -127,7 +126,7 @@ describe("planSettingsApplication", () => {
 
   /** The sample count is baked into every pipeline state, so switching MSAA rebuilds the GPU resources and the renderer. */
   test("a multisample count change recreates the renderer", () => {
-    const next = settings.msaa();
+    const next = settings.msaa({ isEnabled: true });
     const plan = planSettingsApplication(settings, next);
     expect(plan.changedDomains).toEqual(domains("postProcessing"));
     expect(plan.actions).toEqual(actions("rebuildGPUResources", "recreateRenderer"));
@@ -145,10 +144,10 @@ describe("planSettingsApplication", () => {
   });
 
   test("a map style label palette change rebuilds the prepared data", () => {
-    const previous = settings.mapStyle(protomapsBasemapMapStyle(defaultTheme));
+    const previous = settings.mapStyle(protomapsBasemapMapStyle(daySettings.data.mapStyle.theme));
     const next = settings.mapStyle(
       protomapsBasemapMapStyle(
-        applyTheme(defaultTheme, (theme) => {
+        applyTheme(daySettings.data.mapStyle.theme, (theme) => {
           theme.labels.town.haloEm = 0.11;
         }),
       ),
@@ -163,7 +162,7 @@ describe("planSettingsApplication", () => {
   test("a change of the theme's frame-time values is live applied", () => {
     const next = settings.mapStyle(
       protomapsBasemapMapStyle(
-        applyTheme(defaultTheme, (theme) => {
+        applyTheme(daySettings.data.mapStyle.theme, (theme) => {
           theme.hillshade.intensity = 0.5;
           theme.labelOpacity.pois = { 14: 0.6, 16: 1 };
           theme.layers.trees.palette.trunkColor = [0, 0, 0];
@@ -178,7 +177,7 @@ describe("planSettingsApplication", () => {
   /** The depth bias of the models is a curve over the zoom whose every stop is kept within its range. */
   test("the model depth bias is kept within its range", () => {
     const url = "https://tiles.example.com/models.pmtiles";
-    expect(modelArchiveSettings({ archiveURL: url }).depthBias).toEqual(defaultModelDepthBias);
+    expect(modelArchiveSettings({ archiveURL: url }).depthBias).toEqual(daySettings.data.modelArchive.depthBias);
     expect(modelArchiveSettings({ archiveURL: url, depthBias: -1 }).depthBias).toEqual(zoomCurve(0));
     expect(modelArchiveSettings({ archiveURL: url, depthBias: 3 }).depthBias).toEqual(zoomCurve(maximumModelDepthBias));
     expect(modelArchiveSettings({ archiveURL: url, depthBias: { 12: Number.NaN, 16: 9 } }).depthBias).toEqual(
@@ -227,7 +226,7 @@ describe("planSettingsApplication", () => {
 
   /** The transparent space is a per-frame uniform and a pass-plan flag. */
   test("switching the transparent space applies live", () => {
-    const plan = planSettingsApplication(settings, settings.transparentSpace());
+    const plan = planSettingsApplication(settings, settings.transparentSpace(true));
     expect(plan.changedDomains.has("scene")).toBe(true);
     expect(plan.requiresRendererRecreation).toBe(false);
   });
@@ -247,7 +246,7 @@ describe("planSettingsApplication", () => {
   test("a building extrusion switch in the theme is a heavy change", () => {
     const next = settings.mapStyle(
       protomapsBasemapMapStyle(
-        applyTheme(defaultTheme, (theme) => {
+        applyTheme(daySettings.data.mapStyle.theme, (theme) => {
           theme.features.buildingExtrusion = false;
         }),
       ),
@@ -260,7 +259,7 @@ describe("planSettingsApplication", () => {
 
   /** The change of palette re-prepares the tiles, as any change of style, and the air applies live with it. */
   test("the night is a style change", () => {
-    const plan = planSettingsApplication(settings, settings.styleFile(nightStyleFile));
+    const plan = planSettingsApplication(settings, nightSettings);
     expect(plan.changedDomains.has("style")).toBe(true);
     expect(plan.actions.has("rebuildPreparedData")).toBe(true);
   });

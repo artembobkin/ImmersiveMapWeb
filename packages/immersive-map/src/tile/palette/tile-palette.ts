@@ -19,74 +19,18 @@
 
 import { TilePalette } from "../../wasm/frame_wasm/frame_wasm.js";
 import { assertFrameWasm, isFrameWasmReady } from "../../frame/frame-wasm.ts";
-import { type ProtomapsBasemapMapStyle, type ProtomapsBasemapTheme, type RouteShieldAppearance, themesPrepareAlike, themesPrepareAlikeButPalette } from "../../style/theme.ts";
-import { tileStyleConfig } from "../loading/tile-parser-config.ts";
+import { type ProtomapsBasemapMapStyle, type ProtomapsBasemapTheme, themesPrepareAlike, themesPrepareAlikeButPalette } from "../../style/theme.ts";
 import { TILE_PALETTE_CAPACITY, TILE_PALETTE_COLOR_BYTES, TilePaletteLooks, writePaletteRgb } from "./tile-palette-layout.ts";
 
 export { TILE_PALETTE_CAPACITY, TILE_PALETTE_COLOR_BYTES, writePaletteRgb };
 
-/** A value of a theme the core's palette reads: its count of floats, or whether it is there, and its path in the theme. */
-interface ThemeField {
-  readonly floats: number;
-  readonly presence: boolean;
-  readonly path: readonly string[];
-}
-
-/** The values the core's palette reads of a theme, in its order (crates/frame-wasm `TilePalette.themeFields`), read once. */
-let themeFields: readonly ThemeField[] | undefined;
-
-function paletteThemeFields(): readonly ThemeField[] {
-  themeFields ??= TilePalette.themeFields()
-    .split("\n")
-    .map((line) => {
-      const colon = line.indexOf(":");
-      const count = line.slice(0, colon);
-      return { floats: count === "?" ? 1 : Number(count), presence: count === "?", path: line.slice(colon + 1).split(".") };
-    });
-  return themeFields;
-}
-
-/** The floats of one route sign: whether the rule signs, whether the sign has a band, its fill, its number's colour, its border and its band. */
-const SIGN_FLOATS = 14;
-
 /**
- * A theme as the core's palette reads it (crates/frame-wasm
- * `TilePalette.ofTheme`): numbers alone, the values of the theme the core
- * names, in its order, then its route signs, every rule's and the
- * fallback's last. A value under a null (the globe's layers of a theme
- * without them) is zeros.
+ * The core's palette of a theme (crates/frame-wasm `TilePalette.ofTheme`):
+ * the theme crosses as its JSON, the one the tile workers are configured
+ * with. The caller frees it.
  */
-export function themePaletteValues(theme: ProtomapsBasemapTheme): Float32Array {
-  const fields = paletteThemeFields();
-  const signs: readonly (RouteShieldAppearance | null)[] = [...theme.routeShields.rules.map((rule) => rule.appearance), theme.routeShields.fallback];
-  const values = new Float32Array(fields.reduce((sum, field) => sum + field.floats, 0) + signs.length * SIGN_FLOATS);
-  let at = 0;
-  for (const field of fields) {
-    let value: unknown = theme;
-    for (const key of field.path) value = value === null || value === undefined ? undefined : (value as Readonly<Record<string, unknown>>)[key];
-    if (field.presence) values[at] = value === null || value === undefined ? 0 : 1;
-    else if (typeof value === "number") values[at] = value;
-    else if (Array.isArray(value)) values.set(value.slice(0, field.floats) as number[], at);
-    at += field.floats;
-  }
-  for (const sign of signs) {
-    if (sign !== null) {
-      values[at] = 1;
-      values[at + 1] = sign.headerColor === null ? 0 : 1;
-      values.set(sign.fillColor, at + 2);
-      values.set(sign.textColor, at + 5);
-      values.set(sign.borderColor, at + 8);
-      if (sign.headerColor !== null) values.set(sign.headerColor, at + 11);
-    }
-    at += SIGN_FLOATS;
-  }
-  return values;
-}
-
-/** The core's palette of a style: the built-in style's, or a theme's from its values. The caller frees it. */
 export function tilePaletteOf(mapStyle: ProtomapsBasemapMapStyle): TilePalette {
-  const style = tileStyleConfig(mapStyle);
-  return style.theme === undefined ? new TilePalette() : TilePalette.ofTheme(themePaletteValues(style.theme));
+  return TilePalette.ofTheme(JSON.stringify(mapStyle.theme));
 }
 
 /**
@@ -106,7 +50,7 @@ export function stylesPrepareAlike(a: ProtomapsBasemapTheme, b: ProtomapsBasemap
 
 /** The layout fingerprint of a theme's palette (the core's `Palette::layout_fingerprint`). */
 function paletteLayout(theme: ProtomapsBasemapTheme): number {
-  const palette = TilePalette.ofTheme(themePaletteValues(theme));
+  const palette = TilePalette.ofTheme(JSON.stringify(theme));
   try {
     return palette.layoutFingerprint;
   } finally {

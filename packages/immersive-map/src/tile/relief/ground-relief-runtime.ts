@@ -75,7 +75,7 @@ export class GroundReliefRuntime {
     const relief = settings.tiles.groundRelief;
     const theme = settings.data.mapStyle.theme;
     this.store = new GroundReliefStore(relief, source, textures, GroundReliefOcclusionKey.ofStyle(theme.terrainOcclusion));
-    this.state = new GroundReliefFrameState(this.store, relief, resolvedMaximumZoomLevel(settings.tiles.coverage), theme.hillshade, theme.terrainOcclusion);
+    this.state = new GroundReliefFrameState(this.store, relief, resolvedMaximumZoomLevel(settings.tiles), theme.hillshade, theme.terrainOcclusion);
     this.castsShadows = relief.castsShadows;
     this.surroundingsSettings = relief.surroundings;
   }

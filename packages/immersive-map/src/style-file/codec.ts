@@ -6,13 +6,11 @@
 // schema.ts), the way the core's Rust reads and writes it: the same bytes,
 // the same check, the same problems at the same paths.
 //
-// The settings travel as a patch in the engine's shape: the groups and the
-// values of ImmersiveMapSettingsData that differ from the defaults, a colour
-// `[r, g, b]`, a curve `{ "15": 0.2 }`, a union `{ kind, … }`, a null where a
-// setting is null. `diffSettingsData` makes one of two settings,
-// `mergeSettingsData` lays one over settings.
+// A file holds every setting, and the settings travel in the engine's
+// shape, the one of ImmersiveMapSettingsData: its groups and their values,
+// a colour `[r, g, b]`, a curve `{ "15": 0.2 }`, a union `{ kind, … }`, a
+// null where a setting is null. A file that leaves a setting out is refused.
 
-import { deepEqual } from "../configuration/deep.ts";
 import { styleFileSchema } from "./schema.ts";
 import type { StyleFileSchemaField, StyleFileSchemaMessage } from "./schema-types.ts";
 import { WireError, WireReader, WireType, WireWriter } from "./wire.ts";
@@ -23,8 +21,8 @@ export const styleFileMagic: readonly number[] = Object.freeze([0x49, 0x4d, 0x53
 /** The layout of the file this engine reads and writes. */
 export const styleFileFormatVersion: number = styleFileSchema.formatVersion;
 
-/** Settings in the engine's shape, those of a group that differ from another's. */
-export type StyleFilePatch = { readonly [key: string]: unknown };
+/** The settings of a file in the engine's shape: every group, every value. */
+export type StyleFileSettings = { readonly [key: string]: unknown };
 
 /** A value a file may not hold, at its path in the settings (`scene.groundFog.maximumOpacity[zoom 10]`). */
 export interface StyleFileProblem {
@@ -32,9 +30,9 @@ export interface StyleFileProblem {
   readonly message: string;
 }
 
-/** A file that could not be read or written: not a style file, damaged, of a later layout, or holding values out of their range. */
+/** A file that could not be read or written: not a style file, damaged, of another layout, leaving a setting out, or holding values out of their range. */
 export class StyleFileError extends Error {
-  /** The values out of their range, by path; empty for a file that is not one, or is damaged. */
+  /** The settings left out and the values out of their range, by path; empty for a file that is not one, or is damaged. */
   readonly problems: readonly StyleFileProblem[];
 
   constructor(message: string, problems: readonly StyleFileProblem[] = []) {
@@ -57,8 +55,8 @@ export interface StyleFileAsset {
 export interface StyleFileContents {
   /** The engine that wrote it (`"0.5.0"`), for the record. */
   readonly engineVersion: string;
-  /** The settings that differ from the defaults. */
-  readonly patch: StyleFilePatch;
+  /** Every setting of the map. */
+  readonly settings: StyleFileSettings;
   readonly assets: readonly StyleFileAsset[];
 }
 
@@ -298,9 +296,9 @@ function readMessage(message: PreparedMessage, bytes: Uint8Array, path: string, 
 }
 
 /**
- * Reads a style file and checks it: the settings in it as a patch in the
- * engine's shape. Throws a `StyleFileError` for bytes that are not a style
- * file, a later layout, or values out of their range.
+ * Reads a style file and checks it: its settings, whole, in the engine's
+ * shape. Throws a `StyleFileError` for bytes that are not a style file,
+ * another layout, a setting left out, or values out of their range.
  */
 export function decodeStyleFile(bytes: Uint8Array): StyleFileContents {
   if (bytes.length < 4 || styleFileMagic.some((byte, index) => bytes[index] !== byte)) {
@@ -321,11 +319,11 @@ export function decodeStyleFile(bytes: Uint8Array): StyleFileContents {
     throw new StyleFileError(`the .imstyle file is of format ${formatVersion}, this reader knows ${styleFileFormatVersion}`);
   }
   const problems: StyleFileProblem[] = [];
-  let patch: StyleFilePatch;
+  let settings: StyleFileSettings;
   let assets: StyleFileAsset[];
   try {
     const settingsBytes = last(raw, field("settings").number) as Uint8Array | undefined;
-    patch = settingsBytes ? (readMessage(messageOf("Settings"), settingsBytes, "", problems) as StyleFilePatch) : {};
+    settings = settingsBytes ? (readMessage(messageOf("Settings"), settingsBytes, "", problems) as StyleFileSettings) : {};
     const asset = messageOf(refOf(field("assets")));
     assets = ((raw.get(field("assets").number) ?? []) as Uint8Array[]).map((item) => {
       const a = readRaw(asset, item);
@@ -336,9 +334,9 @@ export function decodeStyleFile(bytes: Uint8Array): StyleFileContents {
     if (error instanceof WireError) throw new StyleFileError(`the .imstyle file is damaged: ${error.message}`);
     throw error;
   }
-  problems.push(...checkStyleFilePatch(patch), ...checkAssets(assets), ...checkNamedAssets(patch, assets));
-  if (problems.length > 0) throw new StyleFileError("the .imstyle file holds values out of their range", problems);
-  return { engineVersion: (last(raw, field("engineVersion").number) as string | undefined) ?? "", patch, assets };
+  problems.push(...checkStyleFileSettings(settings), ...checkAssets(assets), ...checkNamedAssets(settings, assets));
+  if (problems.length > 0) throw new StyleFileError("the .imstyle file leaves settings out or holds values out of their range", problems);
+  return { engineVersion: (last(raw, field("engineVersion").number) as string | undefined) ?? "", settings, assets };
 }
 
 // ---- writing ----
@@ -451,19 +449,19 @@ function writeMessage(message: PreparedMessage, value: unknown, path: string): U
 }
 
 /**
- * Writes a style file of the patch, checked first: throws a
- * `StyleFileError` for a value out of its range or a setting the schema does
- * not have.
+ * Writes a style file of the settings, checked first: throws a
+ * `StyleFileError` for a setting left out, a value out of its range or a
+ * setting the schema does not have.
  */
 export function encodeStyleFile(contents: StyleFileContents): Uint8Array {
-  const problems = [...checkStyleFilePatch(contents.patch), ...checkAssets(contents.assets), ...checkNamedAssets(contents.patch, contents.assets)];
+  const problems = [...checkStyleFileSettings(contents.settings), ...checkAssets(contents.assets), ...checkNamedAssets(contents.settings, contents.assets)];
   if (problems.length > 0) throw new StyleFileError("the settings cannot be written", problems);
   const file = messageOf("StyleFile");
   const field = (key: string) => file.byKey.get(key)!;
   const writer = new WireWriter();
   writer.varint(field("formatVersion").number, styleFileFormatVersion);
   if (contents.engineVersion !== "") writer.string(field("engineVersion").number, contents.engineVersion);
-  writer.bytes(field("settings").number, writeMessage(messageOf("Settings"), contents.patch, ""));
+  writer.bytes(field("settings").number, writeMessage(messageOf("Settings"), contents.settings, ""));
   for (const asset of contents.assets) {
     const a = new WireWriter();
     if (asset.name !== "") a.string(1, asset.name);
@@ -485,7 +483,7 @@ export function encodeStyleFile(contents: StyleFileContents): Uint8Array {
  * `asset`) that the file does not carry, each at its path: a file that
  * names one it does not carry is refused, as the core's check refuses it.
  */
-function checkNamedAssets(patch: StyleFilePatch, assets: readonly StyleFileAsset[]): StyleFileProblem[] {
+function checkNamedAssets(settings: StyleFileSettings, assets: readonly StyleFileAsset[]): StyleFileProblem[] {
   const carried = new Set(assets.map((asset) => asset.name));
   const problems: StyleFileProblem[] = [];
   const walk = (message: PreparedMessage, value: unknown, path: string): void => {
@@ -507,7 +505,7 @@ function checkNamedAssets(patch: StyleFilePatch, assets: readonly StyleFileAsset
       if (field.type === "message" && !field.repeated) walk(messageOf(refOf(field)), child, at);
     }
   };
-  walk(messageOf("Settings"), patch, "");
+  walk(messageOf("Settings"), settings, "");
   return problems;
 }
 
@@ -547,7 +545,7 @@ function checkNumber(value: unknown, range: Range, path: string, problems: Style
   }
 }
 
-function checkMessage(message: PreparedMessage, value: unknown, path: string, valuesRange: Range, complete: boolean, problems: StyleFileProblem[]): void {
+function checkMessage(message: PreparedMessage, value: unknown, path: string, valuesRange: Range, problems: StyleFileProblem[]): void {
   switch (message.shape) {
     case "tuple": {
       if (!Array.isArray(value) || value.length !== message.fields.length) {
@@ -582,7 +580,7 @@ function checkMessage(message: PreparedMessage, value: unknown, path: string, va
         problems.push({ path, message: "an array was expected" });
         return;
       }
-      value.forEach((item, index) => checkValue(items, item, `${path}[${index}]`, true, problems));
+      value.forEach((item, index) => checkValue(items, item, `${path}[${index}]`, problems));
       return;
     }
     case "union": {
@@ -597,7 +595,7 @@ function checkMessage(message: PreparedMessage, value: unknown, path: string, va
         return;
       }
       const { kind: _, ...rest } = value as Record<string, unknown>;
-      checkMessage(messageOf(refOf(variant)), rest, path, undefined, complete, problems);
+      checkMessage(messageOf(refOf(variant)), rest, path, undefined, problems);
       return;
     }
     case "group": {
@@ -610,11 +608,11 @@ function checkMessage(message: PreparedMessage, value: unknown, path: string, va
         const here = join(path, field.key);
         const v = object[field.key];
         if (v === undefined) {
-          if (complete) problems.push({ path: here, message: "missing: it is written whole" });
+          problems.push({ path: here, message: "missing: a file holds every setting" });
         } else if (v === null && field.nullNumber !== undefined) {
           // A null setting.
         } else {
-          checkValue(field, v, here, complete, problems);
+          checkValue(field, v, here, problems);
         }
       }
       for (const key of Object.keys(object)) {
@@ -625,7 +623,7 @@ function checkMessage(message: PreparedMessage, value: unknown, path: string, va
   }
 }
 
-function checkValue(field: StyleFileSchemaField, value: unknown, path: string, complete: boolean, problems: StyleFileProblem[]): void {
+function checkValue(field: StyleFileSchemaField, value: unknown, path: string, problems: StyleFileProblem[]): void {
   switch (field.type) {
     case "double":
       checkNumber(value, field.range, path, problems);
@@ -643,7 +641,7 @@ function checkValue(field: StyleFileSchemaField, value: unknown, path: string, c
       return;
     }
     case "message":
-      checkMessage(messageOf(refOf(field)), value, path, field.range, complete, problems);
+      checkMessage(messageOf(refOf(field)), value, path, field.range, problems);
       return;
     case "map":
       if (typeof value !== "object" || value === null) problems.push({ path, message: "strings by name were expected" });
@@ -653,84 +651,11 @@ function checkValue(field: StyleFileSchemaField, value: unknown, path: string, c
   }
 }
 
-/** Everything in a patch the schema does not allow; none for a good one. */
-export function checkStyleFilePatch(patch: StyleFilePatch): StyleFileProblem[] {
+/** Everything in a file's settings the schema does not allow, a setting left out included; none for good ones. */
+export function checkStyleFileSettings(settings: StyleFileSettings): StyleFileProblem[] {
   const problems: StyleFileProblem[] = [];
-  checkMessage(messageOf("Settings"), patch, "", undefined, false, problems);
+  checkMessage(messageOf("Settings"), settings, "", undefined, problems);
   return problems;
 }
 
-// ---- the patch of two settings, and the settings of a patch ----
-
 const isObject = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === "object" && value !== null && !Array.isArray(value);
-
-function diffGroup(message: PreparedMessage, base: Readonly<Record<string, unknown>>, value: Readonly<Record<string, unknown>>): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  for (const field of message.fields) {
-    const b = base[field.key];
-    const v = value[field.key];
-    if (v === undefined || deepEqual(b, v)) continue;
-    out[field.key] = diffValue(field, b, v);
-  }
-  return out;
-}
-
-function diffValue(field: StyleFileSchemaField, base: unknown, value: unknown): unknown {
-  if (value === null || field.type !== "message" || field.repeated) return value;
-  const message = messageOf(refOf(field));
-  if (message.shape === "group" && isObject(base) && isObject(value)) return diffGroup(message, base, value);
-  if (message.shape === "union" && isObject(base) && isObject(value) && base.kind === value.kind) {
-    const variant = message.fields.find((f) => f.variant === value.kind);
-    if (variant) return { kind: value.kind, ...diffGroup(messageOf(refOf(variant)), base, value) };
-  }
-  // A value of its own, or one the base has none of: written whole.
-  return value;
-}
-
-/** The patch of `value` over `base`: the settings of `value` that differ, a group by its differing fields. */
-export function diffSettingsData(base: object, value: object): StyleFilePatch {
-  return diffGroup(messageOf("Settings"), base as Readonly<Record<string, unknown>>, value as Readonly<Record<string, unknown>>);
-}
-
-function mergeGroup(message: PreparedMessage, base: Readonly<Record<string, unknown>> | undefined, patch: Readonly<Record<string, unknown>>, path: string, problems: StyleFileProblem[]): Record<string, unknown> {
-  const out: Record<string, unknown> = base ? { ...base } : {};
-  for (const field of message.fields) {
-    const here = join(path, field.key);
-    const p = patch[field.key];
-    if (p === undefined) {
-      if (!base) problems.push({ path: here, message: "missing: it is written whole" });
-      continue;
-    }
-    // A setting this engine's settings do not have (a later engine's) is left out.
-    if (base && !Object.hasOwn(base, field.key)) continue;
-    out[field.key] = mergeValue(field, base?.[field.key], p, here, problems);
-  }
-  return out;
-}
-
-function mergeValue(field: StyleFileSchemaField, base: unknown, patch: unknown, path: string, problems: StyleFileProblem[]): unknown {
-  if (patch === null || field.type !== "message" || field.repeated) return patch;
-  const message = messageOf(refOf(field));
-  if (message.shape === "group") return mergeGroup(message, isObject(base) ? base : undefined, patch as Record<string, unknown>, path, problems);
-  if (message.shape === "union") {
-    const { kind, ...rest } = patch as { readonly kind: string };
-    const variant = message.fields.find((f) => f.variant === kind)!;
-    const sameKind = isObject(base) && base.kind === kind;
-    return { kind, ...mergeGroup(messageOf(refOf(variant)), sameKind ? base : undefined, rest, path, problems) };
-  }
-  // A list, a curve, a colour: the patch's whole.
-  return patch;
-}
-
-/**
- * The settings of a patch laid over `base`: a group merged field by field,
- * everything else replaced. A group the base has none of (it is null, or of
- * another kind) must be whole in the patch: a `StyleFileError` says what is
- * missing.
- */
-export function mergeSettingsData<T extends object>(base: T, patch: StyleFilePatch): T {
-  const problems: StyleFileProblem[] = [];
-  const merged = mergeGroup(messageOf("Settings"), base as Readonly<Record<string, unknown>>, patch, "", problems);
-  if (problems.length > 0) throw new StyleFileError("the .imstyle file leaves out settings it must hold whole", problems);
-  return merged as T;
-}

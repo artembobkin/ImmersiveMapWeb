@@ -10,6 +10,7 @@ import { describe, expect, test } from "vitest";
 import { ImmersiveMapSettings } from "../../configuration/immersive-map-settings.ts";
 import { zoomCurve } from "../../configuration/zoom-curve.ts";
 import { DebugOverlaySettingsExport as Export } from "./debug-overlay-settings-export.ts";
+import { daySettings } from "../../testing/day-settings.ts";
 
 describe("DebugOverlaySettingsExport", () => {
   test("numbers carry only their decimals", () => {
@@ -28,11 +29,12 @@ describe("DebugOverlaySettingsExport", () => {
   });
 
   test("the ground fog is written with its curves", () => {
-    const settings = ImmersiveMapSettings.default.groundFog({ densityPerKilometer: { 12: 0.45, 16: 17 }, startDistanceMeters: 400 });
+    const settings = daySettings.groundFog({ densityPerKilometer: { 12: 0.45, 16: 17 }, startDistanceMeters: 400 });
     const code = Export.typeScriptCode(settings, new Date(0), ["Zoom 12.3"]);
     expect(code).toContain("// Zoom 12.3");
     expect(code).toContain("// 1970-01-01T00:00:00Z");
-    expect(code).toContain("export const settings = ImmersiveMapSettings.default");
+    expect(code).toContain("export const settings = ImmersiveMapSettings.fromStyleFile(dayStyleFile)");
+    expect(code).toContain('import { ImmersiveMapSettings, dayStyleFile } from "@artembobkin/immersive-map";');
     expect(code).toContain(".groundFog({ isEnabled: true, densityPerKilometer: { 12: 0.45, 16: 17 }, heightMeters: ");
     expect(code).toContain("startDistanceMeters: 400");
     expect(code).toContain("heightsFromSeaLevel: true, baseAltitudeMeters: 0 })");
@@ -42,7 +44,7 @@ describe("DebugOverlaySettingsExport", () => {
 
   /** The lines are the modifiers' own calls: applied to the default they give the exported groups back. */
   test("the modifiers recreate the exported groups", () => {
-    const tuned = ImmersiveMapSettings.default
+    const tuned = daySettings
       .shadows({ strength: { 14: 0, 15.5: 0.4 }, softness: 2, mapResolution: 2048 })
       .fogSettings({ skyColor: [0.1, 0.25, 0.5] })
       .groundFog({ color: [0.8, 0.7, 0.6], heightMeters: { 7: 3000, 16: 200 } })
@@ -62,7 +64,7 @@ describe("DebugOverlaySettingsExport", () => {
       ".globeLight",
       ".terrainSurroundings",
     ]);
-    const build = new Function("ImmersiveMapSettings", `return ImmersiveMapSettings.default${lines.join("")};`) as (
+    const build = new Function("ImmersiveMapSettings", `return daySettings${lines.join("")};`) as (
       type: typeof ImmersiveMapSettings,
     ) => ImmersiveMapSettings;
     const rebuilt = build(ImmersiveMapSettings);
@@ -77,7 +79,7 @@ describe("DebugOverlaySettingsExport", () => {
   });
 
   test("the default mountain air is written whole", () => {
-    const code = Export.typeScriptCode(ImmersiveMapSettings.default, new Date(0), []);
+    const code = Export.typeScriptCode(daySettings, new Date(0), []);
     expect(code).toContain(".mountainGroundFog({ isEnabled: true, densityPerKilometer: { 7: 0.02, 12: 0.02, 16: 1.4, 22: 6 }");
     expect(code).toContain("color: null");
   });
@@ -89,10 +91,10 @@ describe("DebugOverlaySettingsExport", () => {
     expect(line.startsWith(".edit((s) => void (s.mapStyle.theme.labelOpacity = ")).toBe(true);
     expect(line).toContain("names: zoomCurve({ 2: 1, 6: 0.5 })");
     expect(line).toContain("pois: zoomCurve(0.7)");
-    const without = Export.typeScriptCode(ImmersiveMapSettings.default, new Date(0), []);
+    const without = Export.typeScriptCode(daySettings, new Date(0), []);
     expect(without).not.toContain("labelOpacity");
     expect(without).toContain('import { ImmersiveMapSettings } from "@artembobkin/immersive-map";');
-    const withOpacity = Export.typeScriptCode(ImmersiveMapSettings.default, new Date(0), [], opacity);
+    const withOpacity = Export.typeScriptCode(daySettings, new Date(0), [], opacity);
     expect(withOpacity).toContain(`${line};`);
     expect(withOpacity).toContain('import { ImmersiveMapSettings, zoomCurve } from "@artembobkin/immersive-map";');
   });

@@ -10,11 +10,10 @@
  * cache's namespace (`preparedTileCacheNamespace`).
  */
 
-import { deepEqual } from "../../configuration/deep.ts";
 import type { ImmersiveMapSettings } from "../../configuration/immersive-map-settings.ts";
-import { type LabelFallbackPolicy, type LabelGlyphs, resolvedLabelGlyphs } from "../../configuration/label-settings.ts";
+import { type LabelFallbackPolicy, type LabelGlyphs, resolvedLabelGlyphs, resolvedLabelLanguage } from "../../configuration/label-settings.ts";
 import { resolvedGroundFlatteningFromTileZoom, resolvedMaximumZoomLevel } from "../../configuration/tile-settings.ts";
-import { defaultMapStyle, type ProtomapsBasemapMapStyle, type ProtomapsBasemapTheme } from "../../style/theme.ts";
+import type { ProtomapsBasemapTheme } from "../../style/theme.ts";
 import { StableFNV1aHasher } from "../../utils/fnv1a.ts";
 import { BuildingCoveragePlanner } from "../placement/building-coverage-planner.ts";
 
@@ -40,8 +39,8 @@ export interface TileParseOptionsConfig {
 
 /** The whole parser configuration (crates/worker-wasm `ParserConfig`). */
 export interface TileParserConfig {
-  /** A theme in place of the built-in style's: present only when the style is not the built-in one. */
-  readonly theme?: ProtomapsBasemapTheme;
+  /** The style's theme, the style file's: the parser has none of its own. */
+  readonly theme: ProtomapsBasemapTheme;
   /** The label language's code. */
   readonly language: string;
   readonly fallbackPolicy: LabelFallbackPolicy;
@@ -66,7 +65,7 @@ export function tileParseOptionsConfig(settings: ImmersiveMapSettings): TilePars
     labelsEnabled: settings.data.labels.isPrepared,
     addTestBorders: tiles.parsing.addTestBorders,
     buildingMinimumSourceZoom,
-    buildingDeepestSourceZoom: resolvedMaximumZoomLevel(tiles.coverage),
+    buildingDeepestSourceZoom: resolvedMaximumZoomLevel(tiles),
     groundFlatteningFromTileZoom: resolvedGroundFlatteningFromTileZoom(tiles),
     groundFlatteningGrid: clampGrid(tiles.groundFlattening.grid),
     groundFlatteningGridByTileZoom: grids,
@@ -77,20 +76,6 @@ export function tileParseOptionsConfig(settings: ImmersiveMapSettings): TilePars
   };
 }
 
-/** The style as the parser and the frame's palette read it (`TileParserConfig.theme`). */
-export interface TileStyleConfig {
-  readonly theme?: ProtomapsBasemapTheme;
-}
-
-/**
- * The style of a map style: nothing for the built-in one, any other by its
- * theme. A look the engine ships is a style file (`nightStyleFile`), which
- * sends its theme as any other.
- */
-export function tileStyleConfig(mapStyle: ProtomapsBasemapMapStyle): TileStyleConfig {
-  return deepEqual(mapStyle, defaultMapStyle) ? {} : { theme: mapStyle.theme };
-}
-
 /**
  * The parser configuration of the settings. `glyphs` are the code points the
  * label atlases carry (`labelAtlasGlyphs`): a name the atlases cannot draw
@@ -99,8 +84,8 @@ export function tileStyleConfig(mapStyle: ProtomapsBasemapMapStyle): TileStyleCo
 export function tileParserConfig(settings: ImmersiveMapSettings, glyphs: readonly number[]): TileParserConfig {
   const labels = settings.data.labels;
   return {
-    ...tileStyleConfig(settings.data.mapStyle),
-    language: labels.language.code,
+    theme: settings.data.mapStyle.theme,
+    language: resolvedLabelLanguage(labels).code,
     fallbackPolicy: labels.fallbackPolicy,
     glyphs,
     glyphSource: resolvedLabelGlyphs(labels.glyphs),

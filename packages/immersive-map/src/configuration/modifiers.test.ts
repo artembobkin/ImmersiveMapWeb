@@ -8,13 +8,10 @@
 // modifier of `NightThemeTests`.
 
 import { describe, expect, test } from "vitest";
-import { defaultMapStyle } from "../style/theme.ts";
-import { ImmersiveMapSettings } from "./immersive-map-settings.ts";
-import { fogSettings } from "./scene-settings.ts";
 import { zoomCurve } from "./zoom-curve.ts";
-import { nightStyleFile } from "../style-file/presets/night.ts";
+import { cameraBounds, daySettings, fogSettings, nightSettings } from "../testing/day-settings.ts";
 
-const settings = ImmersiveMapSettings.default;
+const settings = daySettings;
 
 describe("the shadows modifier", () => {
   test("a value set in place leaves the others", () => {
@@ -44,7 +41,7 @@ describe("the shadows modifier", () => {
 });
 
 describe("the camera control zones", () => {
-  test("the zones are on by default", () => {
+  test("the zones are on in the day's file", () => {
     expect(settings.camera.controlZones).toEqual({ isPitchZoneEnabled: true, isZoomZoneEnabled: true });
   });
 
@@ -109,22 +106,21 @@ describe("the camera control zones", () => {
     expect(settings.globeBearingLimit(Math.PI / 12, 6).globeBearingLimit(null).camera.globeBearingLimit).toBeNull();
   });
 
-  test("the camera bounds take the defaults of the pull", () => {
-    const bounds = settings.cameraBounds({ southWest: { latitude: 55.57, longitude: 37.36 }, northEast: { latitude: 55.92, longitude: 37.86 } })
-      .camera.bounds;
-    expect(bounds?.pullZoomRange).toEqual({ lowerBound: 1, upperBound: 2 });
-    expect(bounds?.pullCurve).toEqual({ x1: 0.42, y1: 0, x2: 0.58, y2: 1 });
-    expect(bounds?.edgeBehavior).toEqual({ kind: "elastic", maximumStretch: 200, pullHalfLife: 0.35, pullProgression: 2 });
+  test("the camera bounds are set whole, and null clears them", () => {
+    const moscow = cameraBounds({ southWest: { latitude: 55.57, longitude: 37.36 }, northEast: { latitude: 55.92, longitude: 37.86 } });
+    const bounded = settings.cameraBounds(moscow);
+    expect(bounded.camera.bounds).toEqual(moscow);
+    expect(bounded.cameraBounds(null).camera.bounds).toBeNull();
   });
 });
 
 describe("the transparent space", () => {
-  test("space is opaque by default", () => {
+  test("space is opaque in the day's file", () => {
     expect(settings.scene.space.isTransparent).toBe(false);
   });
 
   test("the modifier sets the flag", () => {
-    expect(settings.transparentSpace().scene.space.isTransparent).toBe(true);
+    expect(settings.transparentSpace(true).scene.space.isTransparent).toBe(true);
     expect(settings.transparentSpace(false).scene.space.isTransparent).toBe(false);
   });
 });
@@ -137,15 +133,9 @@ describe("the extrusion's rise", () => {
     expect(extrusion.riseSeconds).toBe(0.25);
   });
 
-  test("the rise switch", () => {
-    const off = settings.buildingExtrusion({ risesFromTheGround: false });
-    expect(off.scene.extrusion.riseSeconds).toBe(0);
-    expect(off.buildingExtrusion({ risesFromTheGround: true }).scene.extrusion.riseSeconds).toBe(0.6);
-    const tuned = settings.buildingExtrusion({ riseSeconds: 1 }).buildingExtrusion({ risesFromTheGround: true });
-    expect(tuned.scene.extrusion.riseSeconds).toBe(1);
+  test("the rise is held to zero and up", () => {
     expect(settings.buildingExtrusion({ riseSeconds: -1 }).scene.extrusion.riseSeconds).toBe(0);
-    expect(settings.buildingExtrusion({ riseSeconds: 0.3, risesFromTheGround: true }).scene.extrusion.riseSeconds).toBe(0.3);
-    expect(settings.buildingExtrusion({ riseSeconds: 0.3, risesFromTheGround: false }).scene.extrusion.riseSeconds).toBe(0);
+    expect(settings.buildingExtrusion({ riseSeconds: 0 }).scene.extrusion.buildingsMinimumZoom).toBe(settings.scene.extrusion.buildingsMinimumZoom);
   });
 });
 
@@ -159,13 +149,13 @@ describe("the ground fog modifiers", () => {
     expect(changed.groundFog({ isEnabled: false }).scene.groundFog.isEnabled).toBe(false);
   });
 
-  test("the buildings sink into the fog by default", () => {
+  test("the buildings sink into the fog in the day's file", () => {
     expect(settings.scene.groundFog.veilsBuildings).toBe(true);
     expect(settings.groundFog({ veilsBuildings: false }).scene.groundFog.veilsBuildings).toBe(false);
     expect(settings.groundFog({ veilsBuildings: false }).groundFog({ densityPerKilometer: 2 }).scene.groundFog.veilsBuildings).toBe(false);
   });
 
-  test("the colour is the horizon's by default and the fog's own when given", () => {
+  test("the colour is the horizon's in the day's file and the fog's own when given", () => {
     expect(settings.scene.groundFog.color).toBeNull();
     expect(settings.groundFog({ color: [0.9, 0.8, 0.7] }).scene.groundFog.color).toEqual([0.9, 0.8, 0.7]);
   });
@@ -188,10 +178,10 @@ describe("the raster tiles' modifier", () => {
 });
 
 describe("the night", () => {
-  /** The one file the engine ships sets the palette and the air, and nothing else. */
-  test("the night's file sets the palette and the air", () => {
-    const night = settings.styleFile(nightStyleFile);
-    expect(night.data.mapStyle).not.toEqual(defaultMapStyle);
+  /** The night's file is the day's in everything but the palette and the air. */
+  test("the night's file differs from the day's in the palette and the air", () => {
+    const night = nightSettings;
+    expect(night.data.mapStyle).not.toEqual(daySettings.data.mapStyle);
     expect(night.scene.fog).toEqual(fogSettings({ skyColor: [0.03, 0.05, 0.11], horizonColor: [0.09, 0.12, 0.22] }));
     expect(night.scene.groundFog.color).toBeNull();
     expect(night.data.mapStyle.theme.layers.trees.palette.trunkColor).toEqual([0.14, 0.12, 0.11]);

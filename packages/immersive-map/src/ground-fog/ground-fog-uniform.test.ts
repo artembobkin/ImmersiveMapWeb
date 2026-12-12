@@ -7,15 +7,15 @@
 import { describe, expect, test } from "vitest";
 import type { ViewMode } from "../camera/view-mode.ts";
 import { ImmersiveMapSettings } from "../configuration/immersive-map-settings.ts";
-import { presentationSettings } from "../configuration/presentation-settings.ts";
 import type { Vec3 } from "../math/vec.ts";
 import { GroundFogUniform } from "./ground-fog-uniform.ts";
 import groundFogSource from "./shaders/ground-fog.wgsl?raw";
+import { daySettings, presentationSettings } from "../testing/day-settings.ts";
 
 const eye: Vec3 = [0, -3, 4];
 /** One render unit is 100 m. */
 const worldUnitsPerMeter = 0.01;
-const base = ImmersiveMapSettings.default;
+const base = daySettings;
 
 function uniform(settings: ImmersiveMapSettings, surface: ViewMode = "flat", zoom = 16) {
   return GroundFogUniform.resolve({ settings, renderSurfaceMode: surface, cameraEye: eye, worldUnitsPerMeter, zoom });
@@ -35,7 +35,7 @@ describe("GroundFogUniform", () => {
     expect(fromPlane.startSoftness[2]).toBe(0);
   });
 
-  test("the fog is on by default and off the globe", () => {
+  test("the fog is on in the day's file and off the globe", () => {
     expect(base.scene.groundFog.isEnabled).toBe(true);
     expect(uniform(base).parameters[3]).toBe(1);
     expect(uniform(base, "spherical").parameters[3]).toBe(0);
@@ -101,7 +101,7 @@ describe("GroundFogUniform", () => {
     expect(GroundFogUniform.color(uniform(settings.fog({ isEnabled: false })), Math.PI / 4)).toEqual([...horizon]);
   });
 
-  test("the colour is the horizon's by default", () => {
+  test("the colour is the horizon's in the day's file", () => {
     const settings = base.fogSettings({ horizonColor: [0.1, 0.2, 0.3] });
     expect(uniform(settings).colorAndDensity.slice(0, 3)).toEqual([0.1, 0.2, 0.3]);
     expect(uniform(settings.groundFog({ color: [0.9, 0.8, 0.7] })).colorAndDensity.slice(0, 3)).toEqual([0.9, 0.8, 0.7]);

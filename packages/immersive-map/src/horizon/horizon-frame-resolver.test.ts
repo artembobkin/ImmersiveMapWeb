@@ -10,14 +10,15 @@ import { ImmersiveMapSettings } from "../configuration/immersive-map-settings.ts
 import { zoomCurveValue } from "../configuration/zoom-curve.ts";
 import { Matrix, mat4Multiply } from "../math/matrix.ts";
 import type { Vec3 } from "../math/vec.ts";
-import { defaultTheme, themeBaseColors } from "../style/theme.ts";
+import { themeBaseColors } from "../style/theme.ts";
 import { HorizonBandMath, type HorizonHaze, HorizonFrameResolver } from "./horizon-frame-resolver.ts";
 import { HorizonUniformLayout, writeHorizonUniform } from "./horizon-uniform.ts";
 import horizonSource from "./shaders/horizon.wgsl?raw";
+import { daySettings } from "../testing/day-settings.ts";
 
 const R = HorizonFrameResolver;
-const mapColor = themeBaseColors(defaultTheme).map;
-const defaults = ImmersiveMapSettings.default;
+const mapColor = themeBaseColors(daySettings.data.mapStyle.theme).map;
+const defaults = daySettings;
 
 interface ResolveOptions {
   transition: number;
@@ -123,7 +124,7 @@ describe("HorizonFrameResolver: the resting globe", () => {
   });
 
   test("transparent space skips the sky side", () => {
-    const haze = resolve(defaults.transparentSpace(), resting);
+    const haze = resolve(defaults.transparentSpace(true), resting);
     expect(haze.drawsSky).toBe(false);
     expect(haze.drawsGround).toBe(true);
   });
@@ -166,7 +167,7 @@ describe("HorizonFrameResolver: the plane", () => {
   });
 
   test("transparent space keeps the plane's sky", () => {
-    expect(resolve(defaults.transparentSpace(), plane).drawsSky).toBe(true);
+    expect(resolve(defaults.transparentSpace(true), plane).drawsSky).toBe(true);
   });
 
   test("a low pitch skips both draws", () => {
@@ -217,7 +218,7 @@ describe("HorizonFrameResolver: the morph", () => {
     expect(haze.drawsGround).toBe(true);
     expect(haze.bandTopRadians).toBeGreaterThan(R.bandTopMarginRadians);
 
-    const transparent = resolve(defaults.transparentSpace(), options);
+    const transparent = resolve(defaults.transparentSpace(true), options);
     expect(transparent.skyStrength).toBe(0);
     expect(transparent.sunInfluence).toBe(0);
     expect(transparent.skyOpacity).toBeCloseTo(0.5, 5);

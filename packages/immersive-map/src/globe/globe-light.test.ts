@@ -2,12 +2,11 @@
 // SPDX-License-Identifier: MIT
 
 // Ported from the Swift `GlobeLightTests.testTheLightIsTheGlobesAlone` (the
-// defaults are pinned by immersive-map-settings-defaults.test.ts, the sun by
-// globe-sun-direction.test.ts).
+// sun is in globe-sun-direction.test.ts).
 
 import { describe, expect, test } from "vitest";
-import { globeLightSettings } from "../configuration/scene-settings.ts";
 import { GlobeLight } from "./globe-light.ts";
+import { globeLightSettings } from "../testing/day-settings.ts";
 
 describe("GlobeLight", () => {
   const settings = globeLightSettings({ strength: { 2: 0.8, 6: 0.2 } });

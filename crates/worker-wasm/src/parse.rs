@@ -66,7 +66,7 @@ pub fn glyph_distance_field(coverage: &[u8], width: u32, height: u32) -> Vec<u8>
 
 #[wasm_bindgen]
 impl TileParser {
-    /// `config` is the JSON of the parser's configuration. An empty string takes every default.
+    /// `config` is the JSON of the parser's configuration, the style's theme in it: a parser has no theme of its own.
     #[wasm_bindgen(constructor)]
     pub fn new(config: &str) -> Result<TileParser, JsError> {
         Ok(TileParser { inner: map_worker::tile_parser::TileParser::new(config).map_err(|e| JsError::new(&e))?, system: None })

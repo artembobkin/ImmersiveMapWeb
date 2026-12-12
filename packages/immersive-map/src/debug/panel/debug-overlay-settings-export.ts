@@ -43,7 +43,8 @@ export const DebugOverlaySettingsExport = {
   /**
    * The file's text: a header naming when and where it was taken (the
    * camera's lines as comments), the import, then the settings built from
-   * the default by the modifiers, one a line.
+   * a style file by the modifiers, one a line. The file written is the
+   * day's: the app puts its own in its place.
    */
   typeScriptCode(
     settings: ImmersiveMapSettings,
@@ -52,8 +53,8 @@ export const DebugOverlaySettingsExport = {
     labelOpacity?: ImmersiveMapLabelOpacity,
   ): string {
     const imports = labelOpacity === undefined
-      ? "ImmersiveMapSettings"
-      : "ImmersiveMapSettings, zoomCurve";
+      ? "ImmersiveMapSettings, dayStyleFile"
+      : "ImmersiveMapSettings, dayStyleFile, zoomCurve";
     const lines = [
       "// ImmersiveMap settings exported from the debug panel",
       `// ${DebugOverlaySettingsExport.isoDate(date)}`,
@@ -61,7 +62,8 @@ export const DebugOverlaySettingsExport = {
       "",
       `import { ${imports} } from "@artembobkin/immersive-map";`,
       "",
-      "export const settings = ImmersiveMapSettings.default",
+      "// The values below go over the settings of a style file: the day's here, your own in its place.",
+      "export const settings = ImmersiveMapSettings.fromStyleFile(dayStyleFile)",
       ...DebugOverlaySettingsExport.modifiers(settings.scene, settings.tiles.groundRelief.surroundings).map((line) => `  ${line}`),
     ];
     if (labelOpacity !== undefined) {

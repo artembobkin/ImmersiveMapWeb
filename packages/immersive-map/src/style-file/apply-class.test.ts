@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 /// <reference types="node" />
-// Node's fs reads the core's defaults: the package's own types are the browser's.
+// Node's fs reads the core's day settings: the package's own types are the browser's.
 
 // Ported from `StyleFileApplyClassTests`.
 
@@ -14,12 +14,12 @@ import { planSettingsApplication } from "../configuration/settings-application-p
 import { stylesPrepareAlike } from "../tile/palette/tile-palette.ts";
 import { resolveSettingsRebuild } from "../ui/immersive-map-settings-rebuild.ts";
 import { applyClassCostsMore, styleFileApplyClass } from "./apply-class.ts";
-import { mergeSettingsData } from "./codec.ts";
-import type { StyleFilePatch } from "./codec.ts";
+import type { StyleFileSettings } from "./codec.ts";
 import type { StyleFileApplyClass } from "./schema-types.ts";
+import { daySettings } from "../testing/day-settings.ts";
 
-// The standard's default of every setting, which core-sync copies here.
-const defaults = JSON.parse(readFileSync(new URL("./testdata/defaults.json", import.meta.url), "utf8")) as StyleFilePatch;
+// Every setting of the day's file, which core-sync copies here.
+const day = JSON.parse(readFileSync(new URL("./testdata/day.json", import.meta.url), "utf8")) as StyleFileSettings;
 
 /** Values to change a leaf to, the first one the settings take is the probe. */
 function candidates(value: unknown): unknown[] {
@@ -29,19 +29,21 @@ function candidates(value: unknown): unknown[] {
   return [];
 }
 
-/** How the web map applies a change of the default settings to `next`, in the schema's classes. */
+/** How the web map applies a change of the day's settings to `next`, in the schema's classes. */
 function appliedClass(next: ImmersiveMapSettings): StyleFileApplyClass | undefined {
-  const base = ImmersiveMapSettings.default;
+  const base = daySettings;
   const rebuild = resolveSettingsRebuild(base, next, planSettingsApplication(base, next, stylesPrepareAlike));
   return rebuild === "none" ? undefined : rebuild === "live" ? "frame" : rebuild;
 }
 
 function settingsWith(path: readonly string[], value: unknown): ImmersiveMapSettings | undefined {
-  let patch: unknown = value;
-  for (const key of [...path].reverse()) patch = { [key]: patch };
+  const data = structuredClone(daySettings.data) as unknown as Record<string, unknown>;
+  let at = data;
+  for (const key of path.slice(0, -1)) at = at[key] as Record<string, unknown>;
+  at[path[path.length - 1]!] = value;
   try {
-    const next = new ImmersiveMapSettings(mergeSettingsData<ImmersiveMapSettingsData>(ImmersiveMapSettings.default.data, patch as StyleFilePatch));
-    return next.equals(ImmersiveMapSettings.default) ? undefined : next;
+    const next = new ImmersiveMapSettings(data as unknown as ImmersiveMapSettingsData);
+    return next.equals(daySettings) ? undefined : next;
   } catch {
     return undefined;
   }
@@ -49,7 +51,7 @@ function settingsWith(path: readonly string[], value: unknown): ImmersiveMapSett
 
 describe("how soon a changed setting shows", () => {
   /**
-   * Every setting of the standard, changed alone on the defaults, applies
+   * Every setting of the standard, changed alone on the day's file, applies
    * no later than the schema promises (its `apply` class, `frame`,
    * `tiles` or `renderer`), which an editor shows its user. A setting this
    * fails for is made to apply sooner, or its class settled in the core's
@@ -74,7 +76,7 @@ describe("how soon a changed setting shows", () => {
         break;
       }
     };
-    walk([], defaults);
+    walk([], day);
     expect(probed, "the probes reach the settings").toBeGreaterThan(400);
     expect(late).toEqual([]);
   });

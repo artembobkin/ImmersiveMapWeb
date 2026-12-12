@@ -5,13 +5,14 @@ import { describe, expect, it } from "vitest";
 import { ImmersiveMapSettings } from "../configuration/immersive-map-settings.ts";
 import { planSettingsApplication } from "../configuration/settings-application-planner.ts";
 import { resolveSettingsRebuild } from "./immersive-map-settings-rebuild.ts";
+import { daySettings } from "../testing/day-settings.ts";
 
-const base = ImmersiveMapSettings.default;
+const base = daySettings;
 const rebuild = (next: ImmersiveMapSettings) => resolveSettingsRebuild(base, next, planSettingsApplication(base, next));
 
 describe("resolveSettingsRebuild", () => {
   it("does nothing for equal settings", () => {
-    expect(rebuild(ImmersiveMapSettings.default)).toBe("none");
+    expect(rebuild(daySettings)).toBe("none");
   });
 
   it("applies the scene's per-frame groups live", () => {
@@ -32,7 +33,7 @@ describe("resolveSettingsRebuild", () => {
   });
 
   it("rebuilds the renderer for what it is built with", () => {
-    expect(rebuild(base.msaa())).toBe("renderer");
+    expect(rebuild(base.msaa({ isEnabled: true }))).toBe("renderer");
     const unprepared = base.edit((s) => void (s.labels.isPrepared = false));
     expect(resolveSettingsRebuild(unprepared, base, planSettingsApplication(unprepared, base)), "labels prepared again need their atlases").toBe("renderer");
   });

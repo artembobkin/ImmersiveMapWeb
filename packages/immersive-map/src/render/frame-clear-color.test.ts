@@ -4,15 +4,15 @@
 // Ported from `StarfieldTransitionFadeTests.testSpaceClearColorBlendsIntoTheMapColorOverTheAirHandover`.
 
 import { describe, expect, test } from "vitest";
-import { ImmersiveMapSettings } from "../configuration/immersive-map-settings.ts";
-import { defaultTheme, themeBaseColors } from "../style/theme.ts";
+import { themeBaseColors } from "../style/theme.ts";
 import { frameClearColor } from "./frame-clear-color.ts";
+import { daySettings } from "../testing/day-settings.ts";
 
 describe("frameClearColor", () => {
-  const settings = ImmersiveMapSettings.default;
+  const settings = daySettings;
   const presentation = settings.presentation;
   const space = settings.scene.space;
-  const map = themeBaseColors(defaultTheme).map;
+  const map = themeBaseColors(daySettings.data.mapStyle.theme).map;
 
   test("space up to the air handover, the map's colour from its end on, blended between", () => {
     for (const transition of [0, 0.5, presentation.airHandoverStart]) {

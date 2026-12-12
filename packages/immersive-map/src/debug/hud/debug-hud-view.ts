@@ -741,8 +741,8 @@ export class DebugHudView {
       body,
       planner.depthBiasAxes,
       planner.depthBiasText,
-      (zoom) => planner.depthBiasTitle(planner.displayedDepthBias(depthBias()), zoom),
-      () => planner.displayedDepthBias(depthBias()),
+      (zoom) => planner.depthBiasTitle(planner.displayedDepthBias(this.settingsOf().data.modelArchive), zoom),
+      () => planner.displayedDepthBias(this.settingsOf().data.modelArchive),
       (curve) => this.context.publish({ modelDepthBias: planner.edited(curve) }),
       () => depthBias() !== undefined,
     );

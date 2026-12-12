@@ -7,9 +7,9 @@
 // one zoom fade the labels read).
 
 import { describe, expect, test } from "vitest";
-import { labelAppearance } from "../../style/theme.ts";
 import type { PreparedLabelTextStyle } from "../../tile/store/prepared-labels.ts";
 import { labelOpacityOf, overviewFadeAlpha } from "./label-text-style.ts";
+import { labelAppearance } from "../../testing/day-settings.ts";
 
 function style(isPointOfInterest: boolean): PreparedLabelTextStyle {
   return {

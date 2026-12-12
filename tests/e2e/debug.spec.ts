@@ -57,8 +57,8 @@ test("the debug panel opens, draws its overlays and applies live settings with n
 
   // The app's own settings, applied live and by rebuilding the tiles and the renderer.
   await page.evaluate(() => (window as any).map.setSettings((s: any) => s.fog({ isEnabled: false })));
-  await page.evaluate(() => (window as any).map.setSettings((s: any) => s.styleFile((window as any).nightStyleFile)));
-  await page.evaluate(() => (window as any).map.setSettings((s: any) => s.msaa()));
+  await page.evaluate(() => (window as any).map.setSettings(() => (window as any).ImmersiveMapSettings.fromStyleFile((window as any).nightStyleFile)));
+  await page.evaluate(() => (window as any).map.setSettings((s: any) => s.msaa({ isEnabled: true })));
   await page.waitForFunction(() => (window as any).map.settings.postProcessing.multisampleCount === 4, null, { timeout: 30_000 });
   // The renderer built again keeps the panel's drag and draws tiles.
   expect(await page.evaluate(() => (window as any).map.settings.scene.shadows.isEnabled)).toBe(false);
