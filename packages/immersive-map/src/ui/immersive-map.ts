@@ -71,7 +71,7 @@ import { RenderLoopDriver } from "./render-loop-pacing.ts";
 import type { CameraFrameState } from "../camera/frame-camera-state-resolver.ts";
 import { LabelGpu } from "../labels/drawers/label-gpu.ts";
 import { SYSTEM_GLYPH_DISTANCE_RANGE, SYSTEM_GLYPH_EM_TEXELS } from "../labels/glyphs/system-glyph.ts";
-import { SystemGlyphAtlas, type SystemGlyphLease } from "../labels/glyphs/system-glyph-atlas.ts";
+import { type PlacedLabelVertices, SystemGlyphAtlas, type SystemGlyphLease } from "../labels/glyphs/system-glyph-atlas.ts";
 import { resolvedLabelGlyphs } from "../configuration/label-settings.ts";
 import { BaseLabelPrepare, type LabelFrameInput } from "../labels/subsystems/base-label-prepare.ts";
 import { type LabelDrawFrame, ScreenLabelSubsystem, type SurfaceLabelFrame, SurfaceLabelSubsystem } from "../labels/subsystems/label-render-subsystems.ts";
@@ -397,10 +397,10 @@ export class ImmersiveMapRenderer {
   private pinShape: PinShapeResource | undefined;
   /** The label atlases' texels per em and the tile grid's glyphs, once the atlases' metrics are read. */
   private atlasEmTexels: { readonly bold: number; readonly thin: number } = { bold: 1, thin: 1 };
-  /** The glyphs each prepared tile holds in the atlas, from their placing to its upload. */
-  private readonly glyphLeases = new Map<PreparedTilePayload, SystemGlyphLease>();
   /** The glyphs each tile on the GPU holds in the atlas, given back when it goes. */
   private readonly tileGlyphs = new Map<MapTile, SystemGlyphLease>();
+  /** The tiles whose buffers are destroyed: one that went while its glyphs were drawn has nothing to place. */
+  private readonly goneTiles = new WeakSet<MapTile>();
   private tileGridAtlas: TileGridAtlas | undefined;
   private readonly pinSelection: PinSelection;
   private readonly pinTapListeners = new Set<(event: ImmersiveMapPinTapEvent) => void>();
@@ -919,10 +919,6 @@ export class ImmersiveMapRenderer {
     const glyphAtlas = this.glyphAtlas;
     if (glyphAtlas !== undefined) {
       glyphAtlas.draw = (glyphs) => workers.drawGlyphs(glyphs);
-      // A tile's glyphs are in the atlas, and its vertices at them, before it is uploaded.
-      workers.placeGlyphs = async (prepared) => {
-        this.glyphLeases.set(prepared, await glyphAtlas.place(prepared));
-      };
     }
     this.store = new TileWorkingSetStore<MapTile>({
       byteSize: (resident) => resident.gpu.byteLength,
@@ -1842,19 +1838,26 @@ export class ImmersiveMapRenderer {
 
   /** A prepared tile into GPU state and into the store, on the main thread (the loader's materialize stage). */
   private materialize(tile: Tile, prepared: PreparedTilePayload): "materialized" | "imageUnreadable" | "allocationOrStoreFailed" {
-    // The tile's hold of its glyphs, taken as they were placed.
-    const glyphs = this.glyphLeases.get(prepared);
-    this.glyphLeases.delete(prepared);
     if (this.destroyed) return "allocationOrStoreFailed";
+    // The tile's glyphs held and its vertices at them, or the glyphs still
+    // to be drawn: the tile is uploaded either way, and nothing waits.
+    const glyphs = this.glyphAtlas?.place(prepared);
     const key = tileKey(tile);
     const parseMilliseconds = this.parseTimes.get(key);
     this.parseTimes.delete(key);
     const resident = makeMapTile(this.gpu.device, this.pipelines.stylesLayout, tile, prepared.arena, prepared.meta);
     if (resident === undefined) {
-      if (glyphs !== undefined) this.glyphAtlas?.release(glyphs);
+      if (glyphs?.lease !== undefined) this.glyphAtlas?.release(glyphs.lease);
+      else void glyphs?.pending.then(({ lease }) => this.glyphAtlas?.release(lease));
       return "imageUnreadable";
     }
-    if (glyphs !== undefined) this.tileGlyphs.set(resident, glyphs);
+    if (glyphs?.lease !== undefined) {
+      this.tileGlyphs.set(resident, glyphs.lease);
+    } else if (glyphs !== undefined) {
+      // The tile draws at once with its text not ready: its labels come when its glyphs are in.
+      resident.isTextReady = false;
+      void glyphs.pending.then(({ lease, vertices }) => this.finishTileText(resident, lease, vertices));
+    }
     this.store.insert(resident);
     const replaced = this.gpuTiles.get(key);
     this.gpuTiles.set(key, resident);
@@ -1885,9 +1888,27 @@ export class ImmersiveMapRenderer {
     }
   }
 
+  /**
+   * The glyphs a tile waited for are drawn: its label vertices, placed,
+   * are written over the ones it was uploaded with, and its labels are
+   * offered to the frames from now on. A tile that went meanwhile has
+   * nothing to place and gives its glyphs back.
+   */
+  private finishTileText(tile: MapTile, lease: SystemGlyphLease, vertices: readonly PlacedLabelVertices[]): void {
+    if (this.destroyed || this.goneTiles.has(tile)) {
+      this.glyphAtlas?.release(lease);
+      return;
+    }
+    for (const placed of vertices) this.gpu.device.queue.writeBuffer(tile.gpu.buffer, placed.byteOffset, placed.bytes);
+    this.tileGlyphs.set(tile, lease);
+    tile.isTextReady = true;
+    this.loop.requestFrame("tileAvailable");
+  }
+
   /** A tile that goes: its buffer, and its hold of its glyphs in the atlas. */
   private destroyTile(tile: MapTile): void {
     tile.gpu.buffer.destroy();
+    this.goneTiles.add(tile);
     const glyphs = this.tileGlyphs.get(tile);
     if (glyphs === undefined) return;
     this.tileGlyphs.delete(tile);

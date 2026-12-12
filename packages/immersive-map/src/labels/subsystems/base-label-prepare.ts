@@ -329,8 +329,10 @@ export class BaseLabelPrepare {
   /** One frame's decisions. */
   update(frame: LabelFrameInput): void {
     // A placement whose rules draw no labels offers none: a tile keeps its
-    // labels while any placement of it draws them.
-    const entries = buildBaseLabelSourceEntries(frame.placements.filter((p) => p.rules.drawsLabels));
+    // labels while any placement of it draws them. Nor does a tile whose
+    // glyphs are still being drawn (`LabelSourceTile.isTextReady`): its
+    // labels come once they are in.
+    const entries = buildBaseLabelSourceEntries(frame.placements.filter((p) => p.rules.drawsLabels && p.resident.isTextReady !== false));
     this.writeCameraFingerprint(frame);
     const topologyChanged = !this.hasSourceEntries || !sameSourceEntries(entries, this.sourceEntries);
     if (topologyChanged) {

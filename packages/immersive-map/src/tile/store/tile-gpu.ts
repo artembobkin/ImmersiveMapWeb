@@ -272,7 +272,8 @@ export function createGpuTile(device: GPUDevice, stylesLayout: GPUBindGroupLayou
   const buffer = device.createBuffer({
     label: "tile arena",
     size,
-    usage: GPUBufferUsage.VERTEX | GPUBufferUsage.INDEX | GPUBufferUsage.STORAGE,
+    // Written once more where the tile's label vertices are placed behind its upload (`SystemGlyphAtlas.place`).
+    usage: GPUBufferUsage.VERTEX | GPUBufferUsage.INDEX | GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
     mappedAtCreation: true,
   });
   new Uint8Array(buffer.getMappedRange(), 0, arena.byteLength).set(new Uint8Array(arena));

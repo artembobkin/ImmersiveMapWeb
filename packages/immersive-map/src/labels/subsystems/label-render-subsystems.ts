@@ -264,7 +264,8 @@ export class SurfaceLabelSubsystem implements RenderSubsystem {
     const seen = new Set<string>();
     const sources: { resident: LabelSourceTile; worldWrap: number }[] = [];
     for (const placement of frame.placements) {
-      if (!placement.rules.drawsLabels || placement.resident.gpu.meta.labels.surface.length === 0) continue;
+      // A tile whose glyphs are still being drawn paints no names yet (`LabelSourceTile.isTextReady`).
+      if (!placement.rules.drawsLabels || placement.resident.isTextReady === false || placement.resident.gpu.meta.labels.surface.length === 0) continue;
       const worldWrap = wrapsWorld ? placement.placeIn.worldWrap : 0;
       const t = placement.resident.tile;
       const key = `${t.z}/${t.x}/${t.y}@${worldWrap}`;

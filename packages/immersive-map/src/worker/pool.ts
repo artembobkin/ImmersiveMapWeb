@@ -48,13 +48,6 @@ export class WorkerTilePipeline implements TileLoadPipeline<DownloadHandle> {
   readonly ready: Promise<void>;
   /** Turns a prepared tile into GPU state, on the main thread. */
   materialize: (tile: Tile, prepared: PreparedTilePayload) => MaterializeOutcome = () => "allocationOrStoreFailed";
-  /**
-   * What a prepared tile takes before it is materialized, where its names
-   * are set with glyphs drawn as the map shows them: the glyphs are put
-   * in the atlas and the tile's vertices moved to them. It waits for the
-   * pictures the atlas lacks.
-   */
-  placeGlyphs: ((prepared: PreparedTilePayload) => Promise<void>) | undefined;
   onParsed: ((tile: Tile, timings: { parse: number }) => void) | undefined;
   /** The archive's deepest zoom as a worker read it from the header. */
   onArchiveDepth: ((maxZoom: number) => void) | undefined;
@@ -167,7 +160,6 @@ export class WorkerTilePipeline implements TileLoadPipeline<DownloadHandle> {
     const answer = await this.call(tile, (id) => ({ type: "disk", id, tile }), signal);
     if (answer.type !== "disk" || !answer.prepared) return undefined;
     await this.landing;
-    await this.placeGlyphs?.(answer.prepared);
     return this.materialize(tile, answer.prepared);
   }
 
@@ -201,7 +193,6 @@ export class WorkerTilePipeline implements TileLoadPipeline<DownloadHandle> {
     this.onParsed?.(tile, answer.timings);
     onParsed?.(noLayerTimings);
     await this.landing;
-    await this.placeGlyphs?.(answer.prepared);
     return { ok: true, materialize: this.materialize(tile, answer.prepared) };
   }
 
