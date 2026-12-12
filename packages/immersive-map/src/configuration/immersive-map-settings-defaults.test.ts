@@ -24,8 +24,32 @@ const settings = ImmersiveMapSettings.default;
 const defaultWithoutRelief = settings.groundRelief({ isEnabled: false });
 
 describe("ImmersiveMapSettings defaults", () => {
-  test("the default label language is English", () => {
-    expect(settings.data.labels.language).toEqual(LabelLanguage.english);
+  test("the default label language is the system's", () => {
+    expect(settings.data.labels.language).toEqual(LabelLanguage.system);
+  });
+
+  test("the system's language is its language part alone", () => {
+    expect(LabelLanguage.forSystemLanguage("en-US")).toEqual(LabelLanguage.english);
+    expect(LabelLanguage.forSystemLanguage("ru-RU")).toEqual(LabelLanguage.russian);
+    expect(LabelLanguage.forSystemLanguage("pt-BR")).toEqual(LabelLanguage.portuguese);
+    expect(LabelLanguage.forSystemLanguage("ka")).toEqual(LabelLanguage.make("ka"));
+  });
+
+  test("the system's Chinese keeps its script", () => {
+    expect(LabelLanguage.forSystemLanguage("zh-Hans-CN")).toEqual(LabelLanguage.chineseSimplified);
+    expect(LabelLanguage.forSystemLanguage("zh-Hant-HK")).toEqual(LabelLanguage.chineseTraditional);
+    expect(LabelLanguage.forSystemLanguage("zh-TW")).toEqual(LabelLanguage.chineseTraditional);
+    expect(LabelLanguage.forSystemLanguage("zh")).toEqual(LabelLanguage.chineseSimplified);
+  });
+
+  test("the system's Norwegian is the tiles' one", () => {
+    expect(LabelLanguage.forSystemLanguage("nb-NO")).toEqual(LabelLanguage.norwegian);
+    expect(LabelLanguage.forSystemLanguage("nn")).toEqual(LabelLanguage.norwegian);
+  });
+
+  test("no system language, or one that is none, is English", () => {
+    expect(LabelLanguage.forSystemLanguage(undefined)).toEqual(LabelLanguage.english);
+    expect(LabelLanguage.forSystemLanguage("not a language")).toEqual(LabelLanguage.english);
   });
 
   test("the default labels are enabled", () => {

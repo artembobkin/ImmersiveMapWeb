@@ -16,6 +16,9 @@ import type { Options } from "./deep.ts";
  * Chinese, Arabic, Greek and the rest) cannot be drawn, so the label falls
  * back as `LabelFallbackPolicy` says, to the English name on an
  * international map.
+ *
+ * The default is `LabelLanguage.system`, the language of the person using
+ * the map.
  */
 export interface LabelLanguage {
   readonly code: string;
@@ -69,8 +72,48 @@ const ukrainian = labelLanguage("uk");
 const urdu = labelLanguage("ur");
 const vietnamese = labelLanguage("vi");
 
+/**
+ * The map's language for one of the system's (`"ru-RU"`, `"zh-Hant-TW"`,
+ * `"nb"`): its language part alone, since the tiles name a place by
+ * language and not by region. Chinese keeps its script, the one the region
+ * writes in when the tag names none, and the two written Norwegians are the
+ * tiles' one. English for no tag, or one that is no language.
+ */
+function systemLabelLanguage(tag: string | undefined): LabelLanguage {
+  if (tag === undefined) return english;
+  let locale: Intl.Locale;
+  try {
+    locale = new Intl.Locale(tag);
+  } catch {
+    return english;
+  }
+  switch (locale.language) {
+    case "zh":
+      return (locale.script ?? locale.maximize().script) === "Hant" ? chineseTraditional : chineseSimplified;
+    case "nb":
+    case "nn":
+      return norwegian;
+    default:
+      return labelLanguage(locale.language);
+  }
+}
+
 export const LabelLanguage = Object.freeze({
   make: labelLanguage,
+
+  /**
+   * The language of the person using the map: the first of the browser's
+   * languages (`navigator.languages`), English where there is no browser.
+   * The default of the settings. Set a language explicitly for a map that
+   * reads the same for everyone.
+   */
+  get system(): LabelLanguage {
+    const browser = typeof navigator === "undefined" ? undefined : navigator;
+    return systemLabelLanguage(browser?.languages?.[0] ?? browser?.language);
+  },
+
+  /** The map's language for a language tag of the system's, as `system` reads the browser's. */
+  forSystemLanguage: systemLabelLanguage,
 
   /** The language part of the code (`pt` of `pt-br`), the suffix of the tiles' name fields. */
   nameFieldSuffix(language: LabelLanguage): string {
@@ -284,7 +327,7 @@ export interface LabelSettings {
    * On by default.
    */
   readonly isPrepared: boolean;
-  /** English by default. */
+  /** The language of the person using the map by default (`LabelLanguage.system`). */
   readonly language: LabelLanguage;
   /** Where the text's glyphs come from. The system's fonts by default. */
   readonly glyphs: LabelGlyphs;
@@ -297,7 +340,7 @@ export interface LabelSettings {
 export const defaultLabelSettings: LabelSettings = deepFreeze({
   isEnabled: true,
   isPrepared: true,
-  language: LabelLanguage.english,
+  language: LabelLanguage.system,
   glyphs: "system",
   fallbackPolicy: "international",
   base: defaultLabelBaseSettings,
