@@ -42,6 +42,8 @@ export class RoadTileMesh implements VersionedTileContents {
     readonly baseHeight: number,
     readonly topHeight: number,
     readonly sourceETag: string | undefined,
+    /** The ids of the tile's objects that stand in for buildings: a building that names one is not drawn while the tile is. */
+    readonly standInIDs: readonly string[],
   ) {
     this.tile = tile;
     this.costInBytes = vertexBuffer.size + indexBuffer.size + paintBuffer.size + (shadow?.vertexBuffer.size ?? 0) + (shadow?.indexBuffer.size ?? 0);
@@ -86,5 +88,5 @@ export function uploadRoadTile(device: GPUDevice, paintLayout: GPUBindGroupLayou
           indexCount: meta.shadowIndexCount,
         }
       : undefined;
-  return new RoadTileMesh({ x: meta.x, y: meta.y, z: meta.zoom }, vertexBuffer, indexBuffer, meta.indexCount, paintBuffer, paintGroup, shadow, meta.baseHeight, meta.topHeight, decoded.sourceETag);
+  return new RoadTileMesh({ x: meta.x, y: meta.y, z: meta.zoom }, vertexBuffer, indexBuffer, meta.indexCount, paintBuffer, paintGroup, shadow, meta.baseHeight, meta.topHeight, decoded.sourceETag, meta.standInIds ?? []);
 }

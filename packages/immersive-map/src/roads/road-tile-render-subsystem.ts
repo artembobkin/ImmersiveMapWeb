@@ -19,6 +19,13 @@
  * unreadable, let go of, or the roads turned off) is not named, and the
  * flat roads draw there.
  *
+ * An object of a drawn tile can stand in for buildings, a bridge's tower
+ * for the box the map has there: its id joins the ids of the models the
+ * frame draws (`SceneModelFrameState.drawnModelIDs`), so a building that
+ * names it is left out of the frame, and casts no shadow, the tile's shadow
+ * mesh casting in its place. The building is back in the frame the tile is
+ * not drawn.
+ *
  * A tile's shadow mesh casts into the shadow map, depth alone, in the
  * camera's view or not. The map keeps its slices while the casters are the
  * same ones (`shadowCasterSignature`).
@@ -33,6 +40,7 @@ import { type Mat4, mat4Multiply } from "../math/matrix.ts";
 import type { Vec3 } from "../math/vec.ts";
 import type { FlatRenderState } from "../presentation/resolved-presentation-state.ts";
 import type { RenderLayer } from "../render/core/render-layer.ts";
+import type { SceneModelFrameState } from "../render/core/scene-model-frame-state.ts";
 import type { FrameContext, RenderSubsystem } from "../render/frame-engine.ts";
 import { ModelTileLightingUniform } from "../scene-models/model-tiles/lighting/model-tile-lighting-uniform.ts";
 import { type ModelTileCoverage, wantedModelTiles } from "../scene-models/model-tiles/model-tile-placement.ts";
@@ -120,6 +128,8 @@ export class RoadTileRenderSubsystem implements RenderSubsystem {
   private casterSignature = 0;
   private readonly meshIdentities = new WeakMap<RoadTileMesh, number>();
   private nextMeshIdentity = 1;
+  /** The stand-ins last named: the tiles and the models' sets they were joined from, and the joined sets. */
+  private standIns: { meshes: ReadonlySet<RoadTileMesh>; drawn: ReadonlySet<string>; hidden: ReadonlySet<string>; allDrawn: ReadonlySet<string>; allHidden: ReadonlySet<string> } = { meshes: new Set(), drawn: new Set(), hidden: new Set(), allDrawn: new Set(), allHidden: new Set() };
   /** How many road tiles the last frame waited for. */
   pendingCount = 0;
 
@@ -130,6 +140,8 @@ export class RoadTileRenderSubsystem implements RenderSubsystem {
     private store: VersionedTileStore<RoadTileMesh> | undefined,
     private readonly settings: () => RoadTileDrawSettings,
     private readonly input: () => RoadTileFrameInput,
+    /** The frame's model state, which the model tiles have written by the time the roads update. */
+    private readonly models: SceneModelFrameState,
   ) {}
 
   /**
@@ -214,6 +226,7 @@ export class RoadTileRenderSubsystem implements RenderSubsystem {
           if (mesh.shadow !== undefined) casterKey += `${this.meshIdentity(mesh)}|${placeIn.worldWrap};`;
         }
         this.drawn = drawn;
+        this.nameStandIns();
       }
     }
     if (casterKey !== this.casterKey) {
@@ -307,6 +320,27 @@ export class RoadTileRenderSubsystem implements RenderSubsystem {
     for (let i = 0; i < 16; i++) f[record.index + i] = matrix[i]!;
     f[record.index + 16] = 0;
     return record.instance;
+  }
+
+  /** Adds the ids of the drawn tiles' objects that stand in for buildings to the frame's drawn models. */
+  private nameStandIns(): void {
+    const meshes = new Set<RoadTileMesh>();
+    for (const item of this.drawItems) if (item.mesh.standInIDs.length > 0) meshes.add(item.mesh);
+    if (meshes.size === 0) return;
+    const last = this.standIns;
+    // Joined once and kept while the same tiles and the same models draw: the buildings tell a change by the set itself.
+    if (last.drawn !== this.models.drawnModelIDs || last.hidden !== this.models.hiddenDrawnModelIDs || meshes.size !== last.meshes.size || [...meshes].some((mesh) => !last.meshes.has(mesh))) {
+      const ids = [...meshes].flatMap((mesh) => mesh.standInIDs);
+      this.standIns = {
+        meshes,
+        drawn: this.models.drawnModelIDs,
+        hidden: this.models.hiddenDrawnModelIDs,
+        allDrawn: new Set([...this.models.drawnModelIDs, ...ids]),
+        allHidden: new Set([...this.models.hiddenDrawnModelIDs, ...ids]),
+      };
+    }
+    this.models.drawnModelIDs = this.standIns.allDrawn;
+    this.models.hiddenDrawnModelIDs = this.standIns.allHidden;
   }
 
   private meshIdentity(mesh: RoadTileMesh): number {

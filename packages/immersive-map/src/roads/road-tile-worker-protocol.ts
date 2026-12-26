@@ -41,6 +41,8 @@ export interface RoadTileMeta {
   readonly paintRecordCount: number;
   readonly shadowVertexCount: number;
   readonly shadowIndexCount: number;
+  /** The ids of the tile's objects that stand in for buildings (`road:...`), each once. */
+  readonly standInIds: readonly string[];
 }
 
 /** A tile ready for the GPU: its metadata and its blocks. */

@@ -726,6 +726,7 @@ export class ImmersiveMapRenderer {
       settings: () => this.settings,
       darkness: options.darkness,
       frame: () => this.modelTileFrame!,
+      models: this.models.state,
       requestFrame: () => {
         if (!this.destroyed) this.loop.requestFrame("tileAvailable");
       },

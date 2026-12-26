@@ -13,6 +13,7 @@ import { deepEqual } from "../configuration/deep.ts";
 import type { ImmersiveMapSettings } from "../configuration/immersive-map-settings.ts";
 import type { GpuContext } from "../render/core/gpu-context.ts";
 import type { FrameEngine } from "../render/frame-engine.ts";
+import type { SceneModelFrameState } from "../render/core/scene-model-frame-state.ts";
 import type { ModelTileDarknessSource } from "../scene-models/model-tiles/lighting/model-tile-darkness.ts";
 import { type VersionedTileRefreshOutcome, VersionedTileStore } from "../tile/loading/versioned/versioned-tile-store.ts";
 import type { StandingPipelines } from "../tile/pipelines/standing-pipelines.ts";
@@ -34,6 +35,8 @@ export interface RoadTileRuntimeOptions {
   /** The darkness the app set, `undefined` for a map that draws by its settings' alone. */
   readonly darkness: ModelTileDarknessSource | undefined;
   readonly frame: () => RoadTileFrameInput;
+  /** The frame's model state: the objects of the road tiles that stand in for buildings are named in it. */
+  readonly models: SceneModelFrameState;
   /** Asks the map for a frame: a tile landed or a retry is due. */
   readonly requestFrame: () => void;
 }
@@ -58,6 +61,7 @@ export class RoadTileRuntime {
         return { roads: settings.data.roadArchive, modelLighting, darkness: options.darkness?.appDarkness ?? modelLighting.darkness };
       },
       options.frame,
+      options.models,
     );
   }
 
