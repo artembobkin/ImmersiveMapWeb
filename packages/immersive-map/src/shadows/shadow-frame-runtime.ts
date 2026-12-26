@@ -44,6 +44,12 @@ export interface ShadowCasterFrame {
    * rise travels in its own `riseStep`.
    */
   readonly buildingRiseSignature: number;
+  /**
+   * Names the shadows the models of the model tiles cast themselves this
+   * frame (`ModelTileRenderSubsystem.shadowCasterSignature`), 0 or missing
+   * for none: a change redraws the map.
+   */
+  readonly modelTileCasterSignature?: number | undefined;
   /** The app's scene models cast this frame: they may move, so the map renders again every frame while one casts. */
   readonly hasMovingModelCasters?: boolean | undefined;
   /** The CPU camera matrix the mask unprojects its pixels by. */
@@ -111,7 +117,9 @@ export class ShadowFrameRuntime {
   /** The frame's shadow passes, after the subsystems' update. */
   plan(frame: ShadowCasterFrame): ShadowPassPlan {
     this.deferred = false;
-    const hasBuildingCasters = frame.buildingPlacements.length > 0;
+    const modelTileCasters = frame.modelTileCasterSignature ?? 0;
+    // The models' own shadows stand as the buildings' do: neither moves.
+    const hasBuildingCasters = frame.buildingPlacements.length > 0 || modelTileCasters !== 0;
     const hasMovingModelCasters = frame.hasMovingModelCasters === true;
     this.gated = ShadowPassGateResolver.resolve(this.resolved, { hasBuildingCasters, hasModelCasters: hasMovingModelCasters, hasTerrainCasters: frame.terrain !== undefined });
     const state = this.gated;
@@ -137,7 +145,7 @@ export class ShadowFrameRuntime {
       const renders = this.reuse.planShadowRender({
         casterKeys,
         hasModelCasters: hasMovingModelCasters,
-        heightScales: [frame.buildingRiseSignature, 0],
+        heightScales: [frame.buildingRiseSignature, modelTileCasters],
         textureIdentity,
         slot,
         terrain: frame.terrain,

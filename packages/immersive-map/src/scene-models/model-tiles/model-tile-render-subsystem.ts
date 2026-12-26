@@ -27,8 +27,13 @@
  *
  * Updates after the scene models' subsystem, which starts the frame's
  * model state over, and after the buildings', whose height the models
- * coming in over them take. The models cast no shadow: the buildings they
- * stand in for cast it, as plain boxes a fraction as heavy.
+ * coming in over them take. A model casts no shadow by the mesh it is drawn
+ * by: the buildings it stands in for cast it, as plain boxes a fraction as
+ * heavy. A model that stands in for no building (a monument, a bridge, a
+ * pier) casts by the shadow mesh its tile carries for it
+ * (`ModelTileShadow`), a few triangles drawn depth-only into the shadow map,
+ * once it stands. The map keeps its slices while these casters are the same
+ * ones (`shadowCasterSignature`).
  *
  * Not in Swift, for the GPU budget (a tile of the Kremlin is over a million
  * triangles): the world pass draws only the
@@ -65,6 +70,8 @@ import type { ModelPipelines } from "../pipelines/model-pipelines.ts";
 import { ModelTileLightingUniform } from "./lighting/model-tile-lighting-uniform.ts";
 import { type ModelTileCut, ModelTileCuts } from "./model-tile-hiding.ts";
 import type { ModelTileMesh, ModelTileUploader } from "./model-tile-mesh.ts";
+import { ShadowCascadeAtlas } from "../../shadows/shadow-cascade-atlas.ts";
+import { ShadowFrameState } from "../../shadows/shadow-frame-state.ts";
 import { type ModelTileCoverage, modelTilePlacement, wantedModelTiles } from "./model-tile-placement.ts";
 import { planModelTiles } from "./model-tile-planner.ts";
 import { runStride, runTriangleCount, type SampleGrid, sampleGrid, visibleModelRuns } from "./model-tile-culling.ts";
@@ -124,9 +131,42 @@ interface DrawItem {
   triangleCount: number;
 }
 
+/** A standing tile whose models cast shadows of their own: its shadow meshes under the tile's matrix, the hidden models' left out. */
+interface CasterItem {
+  readonly mesh: ModelTileMesh;
+  readonly model: Mat4;
+  /** The index ranges drawn, first and count two by two. */
+  readonly runs: readonly number[];
+}
+
+/**
+ * The index ranges of a tile's shadow meshes without the models of `hidden`,
+ * neighbours merged, first and count two by two, and the ids left out.
+ */
+export function shadowRuns(models: readonly { readonly id: string; readonly firstIndex: number; readonly indexCount: number }[], hidden: ReadonlySet<string>): { runs: number[]; left: string[] } {
+  const runs: number[] = [];
+  const left: string[] = [];
+  for (const model of models) {
+    if (hidden.has(model.id)) {
+      left.push(model.id);
+      continue;
+    }
+    const last = runs.length - 2;
+    if (last >= 0 && runs[last]! + runs[last + 1]! === model.firstIndex) runs[last + 1]! += model.indexCount;
+    else runs.push(model.firstIndex, model.indexCount);
+  }
+  return { runs, left };
+}
+
 export class ModelTileRenderSubsystem implements RenderSubsystem {
   readonly name = "ModelTiles";
-  readonly layers: readonly RenderLayer[] = ["sceneModels"];
+  readonly layers: readonly RenderLayer[] = ["sceneModels", "shadowCasters", "farShadowCasters"];
+  private casterItems: CasterItem[] = [];
+  /** What the casters of the last frame were, and the number that names them (`shadowCasterSignature`). */
+  private casterKey = "";
+  private casterSignature = 0;
+  private readonly meshIdentities = new WeakMap<ModelTileMesh, number>();
+  private nextMeshIdentity = 1;
   private readonly rise = new ExtrusionRise<VisibleTile>(visibleTileKey);
   private drawItems: DrawItem[] = [];
   private readonly frustum = new Frustum();
@@ -170,8 +210,31 @@ export class ModelTileRenderSubsystem implements RenderSubsystem {
     return this.rise.isAnimating || (this.uploader?.isUploading ?? false);
   }
 
+  /**
+   * Names the models' own shadows as they stand this frame, 0 for none: the
+   * tiles that cast, each in its copy of the world, without the models the
+   * app has hidden. The shadow map draws its slices again when the number
+   * changes, and keeps them while it stays (`ShadowCasterFrame`).
+   */
+  get shadowCasterSignature(): number {
+    return this.casterItems.length === 0 ? 0 : this.casterSignature;
+  }
+
   update(context: FrameContext): void {
+    this.updateDraws(context);
+    const key = this.casterItems.length === 0 ? "" : this.nextCasterKey;
+    if (key !== this.casterKey) {
+      this.casterKey = key;
+      this.casterSignature += 1;
+    }
+  }
+
+  private nextCasterKey = "";
+
+  private updateDraws(context: FrameContext): void {
     this.drawItems = [];
+    this.casterItems = [];
+    this.nextCasterKey = "";
     this.records = [];
     this.pendingCount = 0;
     const store = this.store;
@@ -265,6 +328,14 @@ export class ModelTileRenderSubsystem implements RenderSubsystem {
       const cut = this.cuts.cut(mesh);
       if (cut?.models.length === 0) continue;
       const item: DrawItem = { mesh, model, isRising, cut, runs: [], drawsCulled: false, triangleCount: 0 };
+      // A standing tile's models cast, in the camera's view or not: a shadow falls where its model is not.
+      if (mesh.shadow !== undefined && !isRising) {
+        const { runs, left } = shadowRuns(mesh.shadow.models, hiddenModelIDs);
+        if (runs.length > 0) {
+          this.casterItems.push({ mesh, model, runs });
+          this.nextCasterKey += `${this.meshIdentity(mesh)}|${worldWrap}|${left.join(",")};`;
+        }
+      }
       if (this.frustum.isSphereVisible(center, radius)) this.addDrawItem(item, input.projectionView, context, grid, culledMeshes);
     }
     state.hasDrawnModels ||= this.drawItems.length > 0;
@@ -331,6 +402,45 @@ export class ModelTileRenderSubsystem implements RenderSubsystem {
 
   encode(layer: RenderLayer, pass: GPURenderPassEncoder, context: FrameContext): void {
     if (layer === "sceneModels") this.drawModels(pass, context);
+    else this.drawCasters(layer, pass, context);
+  }
+
+  private meshIdentity(mesh: ModelTileMesh): number {
+    let identity = this.meshIdentities.get(mesh);
+    if (identity === undefined) {
+      identity = this.nextMeshIdentity++;
+      this.meshIdentities.set(mesh, identity);
+    }
+    return identity;
+  }
+
+  /**
+   * The models' own shadows in a window of the shadow map: their shadow
+   * meshes depth-only from the light's camera, both faces, with no fragment
+   * stage. A pass that only adds casters over the slice it keeps has these
+   * in it already (a change of them clears the slice), and a pass that
+   * draws a region again draws them over it.
+   */
+  private drawCasters(layer: RenderLayer, pass: GPURenderPassEncoder, context: FrameContext): void {
+    if (this.casterItems.length === 0) return;
+    const slot = ShadowCascadeAtlas.slotOfCasterLayer(layer);
+    const shadows = this.frame.shadows.frameState;
+    if (slot === undefined || shadows === undefined) return;
+    const lightProjectionView = ShadowFrameState.lightProjectionView(shadows, slot);
+    if (lightProjectionView === undefined) return;
+    const plan = ShadowFrameState.casterPass(shadows, slot);
+    if (plan?.added !== undefined && plan.region === undefined) return;
+    pass.setPipeline(this.pipelines.pipelines.modelTileCaster);
+    pass.setBindGroup(0, this.pipelines.emptyGroup);
+    pass.setBindGroup(1, context.drawParameters.bindGroup(this.pipelines.standingDrawLayout));
+    for (const item of this.casterItems) {
+      const shadow = item.mesh.shadow;
+      if (shadow === undefined || item.mesh.isDestroyed) continue;
+      const record = this.writeRecord(context, mat4Multiply(this.composed, lightProjectionView, item.model), 0);
+      pass.setVertexBuffer(0, shadow.vertexBuffer);
+      pass.setIndexBuffer(shadow.indexBuffer, "uint32");
+      for (let run = 0; run < item.runs.length; run += 2) pass.drawIndexed(item.runs[run + 1]!, 1, item.runs[run]!, 0, record);
+    }
   }
 
   /**
@@ -392,6 +502,7 @@ export class ModelTileRenderSubsystem implements RenderSubsystem {
     this.store = store;
     this.uploader = uploader;
     this.drawItems = [];
+    this.casterItems = [];
     this.rise.reset();
   }
 

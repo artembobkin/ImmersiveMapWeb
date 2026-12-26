@@ -18,7 +18,8 @@ import type { StandingFrame } from "../../tile/subsystems/standing-frame.ts";
 import { type Tile, tileKey } from "../../tile/tile.ts";
 import type { ModelPipelines } from "../pipelines/model-pipelines.ts";
 import { HiddenModelTileModels } from "./model-tile-hiding.ts";
-import { ModelTileMesh } from "./model-tile-mesh.ts";
+import { ModelTileMesh, shadowModels } from "./model-tile-mesh.ts";
+import type { ShadowCasterPassPlan } from "../../shadows/shadow-map-reuse-controller.ts";
 import { ModelTileRenderSubsystem } from "./model-tile-render-subsystem.ts";
 import type { ModelTileTriangleCuller, TriangleCullJob } from "./model-tile-triangle-culler.ts";
 import type { ModelTileMeta } from "./model-tile-worker-protocol.ts";
@@ -37,14 +38,24 @@ const table = [
 /** The same three in a tile of version 7, each counting its indices from its own first vertex. */
 const compactTable = table.map((model, i) => ({ ...model, firstVertex: i * 10 }));
 
-function makeMesh(at: Tile, models: readonly { id: string; firstIndex: number; indexCount: number; firstVertex?: number }[] = table): ModelTileMesh {
-  const isCompact = models === compactTable;
+/** A house, which casts by its building's box, and two objects that stand in for no building and cast by 2 and 3 triangles of their own. */
+const objectTable = [
+  { id: "way/1", firstIndex: 0, indexCount: 6, firstVertex: 0 },
+  { id: "bridge", firstIndex: 6, indexCount: 9, firstVertex: 10, firstShadowIndex: 0, shadowIndexCount: 6 },
+  { id: "pier", firstIndex: 15, indexCount: 12, firstVertex: 20, firstShadowIndex: 6, shadowIndexCount: 9 },
+];
+
+type TableModel = { id: string; firstIndex: number; indexCount: number; firstVertex?: number; firstShadowIndex?: number; shadowIndexCount?: number };
+
+function makeMesh(at: Tile, models: readonly TableModel[] = table): ModelTileMesh {
+  const isCompact = models === compactTable || models === objectTable;
   const { device } = makeFakeDevice();
   const buffer = () => device.createBuffer({ size: 16, usage: 0 });
   const bounds = { boundsMinimum: [0, 0, 0] as const, boundsMaximum: [4096, 4096, 100] as const };
   const meta = { ...(isCompact ? {} : { texture: {} }), zoom: at.z, x: at.x, y: at.y, indexCount: 27, positionMatrix, ...bounds, models: models.map((model) => ({ ...model, ...bounds })) };
   const texture = { destroy: () => undefined } as unknown as GPUTexture;
-  return new ModelTileMesh(meta as unknown as ModelTileMeta, buffer(), buffer(), buffer(), isCompact ? undefined : texture, isCompact ? undefined : ({} as GPUBindGroup), 0);
+  const shadow = models === objectTable ? { vertexBuffer: buffer(), indexBuffer: buffer(), models: shadowModels({ shadowIndexCount: 15, models: meta.models as unknown as ModelTileMeta["models"] }) } : undefined;
+  return new ModelTileMesh(meta as unknown as ModelTileMeta, buffer(), buffer(), buffer(), isCompact ? undefined : texture, isCompact ? undefined : ({} as GPUBindGroup), 0, undefined, shadow);
 }
 
 /** A map looking at `tile`, the one tile its source has. */
@@ -62,12 +73,15 @@ function makeScene(load: VersionedTileLoad<ModelTileMesh>, options: { culled?: b
   let jobs: readonly TriangleCullJob[] = [];
   const culler = { encode: (_encoder: unknown, next: readonly TriangleCullJob[]) => void (jobs = next), drawArguments: () => ({}), destroy: () => undefined } as unknown as ModelTileTriangleCuller;
   const named = (label: string) => ({ label });
-  const pipelines = { pipelines: { modelTile: named("tile"), modelTileClipped: named("rising"), compactModelTile: named("compact tile"), compactModelTileClipped: named("compact rising") }, writeModelTileLighting: () => undefined } as unknown as ModelPipelines;
+  const pipelines = { pipelines: { modelTile: named("tile"), modelTileClipped: named("rising"), compactModelTile: named("compact tile"), compactModelTileClipped: named("compact rising"), modelTileCaster: named("caster") }, writeModelTileLighting: () => undefined } as unknown as ModelPipelines;
+  // The light looks straight down, and the far window's pass runs as `farPass` says.
+  let farPass: ShadowCasterPassPlan | undefined;
+  const shadows = { frameState: { lightProjectionView: projectionView, farLightProjectionView: projectionView, get casterPasses() { return farPass === undefined ? undefined : new Map([["far", farPass]]); } } };
   const { modelLighting } = daySettings.scene;
   const visibleTiles = options.tiles ?? [{ tile, worldWrap: 0 }];
   const subsystem = new ModelTileRenderSubsystem(
     pipelines,
-    { bindGroup: () => ({}) } as unknown as StandingFrame,
+    { bindGroup: () => ({}), shadows } as unknown as StandingFrame,
     store,
     undefined,
     () => ({ minimumZoom: 13, distanceZoomDrop: 0, riseSeconds: 1, depthBias: () => 0, modelLighting, darkness: 0 }),
@@ -87,7 +101,7 @@ function makeScene(load: VersionedTileLoad<ModelTileMesh>, options: { culled?: b
     () => hidden.modelIDs,
   );
   const context = { planningZoom: 14, drawWidth: 800, drawHeight: 800, drawParameters: new DrawParameters(device, "test") } as unknown as FrameContext;
-  const counts = (layer: "sceneModels") => {
+  const counts = (layer: "sceneModels" | "shadowCasters" | "farShadowCasters") => {
     const { pass, draws } = makeFakePass();
     subsystem.encode(layer, pass, context);
     return draws.map((draw) => [draw.pipeline, draw.firstIndex, draw.indexCount]);
@@ -99,6 +113,7 @@ function makeScene(load: VersionedTileLoad<ModelTileMesh>, options: { culled?: b
     subsystem,
     context,
     counts,
+    setFarPass: (plan: ShadowCasterPassPlan | undefined) => void (farPass = plan),
     frames: () => frames,
     jobs: () => jobs,
     async frame(at: number): Promise<void> {
@@ -122,6 +137,62 @@ async function standing(options: { culled?: boolean; tiles?: readonly VisibleTil
   await scene.frame(3);
   return scene;
 }
+
+describe("the models that stand in for no building", () => {
+  const objects: VersionedTileLoad<ModelTileMesh> = (at) => Promise.resolve({ kind: "contents", contents: makeMesh(at, objectTable) });
+
+  test("cast by their shadow meshes once their tile stands, and the house by none", async () => {
+    const scene = makeScene(objects);
+    await scene.frame(0);
+    await scene.frame(1);
+    expect(scene.counts("shadowCasters"), "a rising tile casts nothing").toEqual([]);
+    expect(scene.subsystem.shadowCasterSignature).toBe(0);
+    await scene.frame(3);
+    expect(scene.counts("sceneModels")).toEqual([["compact tile", 0, 6], ["compact tile", 6, 9], ["compact tile", 15, 12]]);
+    // The two shadow meshes follow one another: one draw.
+    expect(scene.counts("shadowCasters")).toEqual([["caster", 0, 15]]);
+    expect(scene.counts("farShadowCasters")).toEqual([["caster", 0, 15]]);
+    const standing = scene.subsystem.shadowCasterSignature;
+    expect(standing).not.toBe(0);
+    await scene.frame(4);
+    expect(scene.subsystem.shadowCasterSignature, "the same casters keep the shadow map").toBe(standing);
+  });
+
+  test("cast no shadow while the app hides them, and the shadow map is drawn again", async () => {
+    const scene = makeScene(objects);
+    for (const at of [0, 1, 3]) await scene.frame(at);
+    const whole = scene.subsystem.shadowCasterSignature;
+    scene.hidden.setModelIDs(["bridge"]);
+    await scene.frame(4);
+    expect(scene.counts("shadowCasters")).toEqual([["caster", 6, 9]]);
+    const cut = scene.subsystem.shadowCasterSignature;
+    expect(cut).not.toBe(whole);
+    scene.hidden.setModelIDs(["bridge", "pier"]);
+    await scene.frame(5);
+    expect(scene.counts("shadowCasters")).toEqual([]);
+    expect(scene.subsystem.shadowCasterSignature).toBe(0);
+    scene.hidden.setModelIDs([]);
+    await scene.frame(6);
+    expect(scene.counts("shadowCasters")).toEqual([["caster", 0, 15]]);
+    expect([0, whole, cut]).not.toContain(scene.subsystem.shadowCasterSignature);
+  });
+
+  test("are in a kept slice already, and are drawn over a region drawn again", async () => {
+    const scene = makeScene(objects);
+    for (const at of [0, 1, 3]) await scene.frame(at);
+    scene.setFarPass({ added: new Set(["a building tile"]), removed: [], hole: undefined });
+    expect(scene.counts("farShadowCasters")).toEqual([]);
+    expect(scene.counts("shadowCasters")).toEqual([["caster", 0, 15]]);
+    scene.setFarPass({ added: new Set(), removed: ["a building tile"], hole: undefined, region: { scissor: [0, 0, 8, 8], cullingProjectionView: new Float64Array(16) } });
+    expect(scene.counts("farShadowCasters")).toEqual([["caster", 0, 15]]);
+  });
+
+  test("a tile with none of them casts nothing", async () => {
+    const scene = await standing();
+    expect(scene.counts("shadowCasters")).toEqual([]);
+    expect(scene.subsystem.shadowCasterSignature).toBe(0);
+  });
+});
 
 describe("models hidden by their ids", () => {
   test("go from the world pass, and come back", async () => {

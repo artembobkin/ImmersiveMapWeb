@@ -68,6 +68,12 @@ const modelTileVertexLayout: GPUVertexBufferLayout = {
   ],
 };
 
+/** A vertex of a model tile's shadow meshes (`ModelTileShadow`): the position as the first three of four shorts, and nothing else. */
+const modelTileShadowVertexLayout: GPUVertexBufferLayout = {
+  arrayStride: 8,
+  attributes: [{ shaderLocation: 0, offset: 0, format: "unorm16x4" }],
+};
+
 /**
  * The compact vertex: the position as the first three of four shorts, the
  * normal in the fourth's place as two bytes, the colour and the light, and
@@ -136,6 +142,8 @@ type Built = {
   sceneModelFootprintRaise: GPURenderPipeline;
   sceneModelFootprintLower: GPURenderPipeline;
   sceneModelCaster: GPURenderPipeline;
+  /** The shadow meshes of the model tiles, depth alone from the light's camera, with no fragment stage. */
+  modelTileCaster: GPURenderPipeline;
 };
 
 export class ModelPipelines {
@@ -250,6 +258,7 @@ export class ModelPipelines {
     const compactTileLayout = device.createPipelineLayout({ bindGroupLayouts: [s.standingFrameLayout, s.drawLayout, s.emptyLayout, this.modelTileLightingLayout] });
     const sceneLayout = device.createPipelineLayout({ bindGroupLayouts: [s.standingFrameLayout, this.sceneModelDrawLayout, this.sceneModelTextureLayout] });
     const sceneFootprintLayout = device.createPipelineLayout({ bindGroupLayouts: [s.standingFrameLayout, this.sceneModelDrawLayout] });
+    const tileCasterLayout = device.createPipelineLayout({ bindGroupLayouts: [s.emptyLayout, s.drawLayout] });
     const sceneCasterLayout = device.createPipelineLayout({ bindGroupLayouts: [s.emptyLayout, this.sceneModelDrawLayout] });
     const multisample = { count: sampleCount };
     // The models are wound counter-clockwise seen from outside.
@@ -296,6 +305,13 @@ export class ModelPipelines {
         label: "scene model caster",
         layout: sceneCasterLayout,
         vertex: { module: sceneModule, entryPoint: "sceneModelShadowVertex", buffers: [sceneModelPositionLayout] },
+        primitive: both,
+        depthStencil: casterDepth,
+      },
+      modelTileCaster: {
+        label: "model tile caster",
+        layout: tileCasterLayout,
+        vertex: { module: tileModule, entryPoint: "modelTileShadowVertex", buffers: [modelTileShadowVertexLayout] },
         primitive: both,
         depthStencil: casterDepth,
       },

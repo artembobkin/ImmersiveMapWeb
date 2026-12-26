@@ -133,8 +133,11 @@ function decode(id: number, tile: Tile, bytes: Uint8Array, sourceETag: string | 
     const vertices = decoded.takeVertices() as Uint8Array<ArrayBuffer>;
     const indices = decoded.takeIndices() as Uint8Array<ArrayBuffer>;
     const texture = decoded.takeTexture() as Uint8Array<ArrayBuffer> | undefined;
+    const shadowVertices = decoded.takeShadowVertices() as Uint8Array<ArrayBuffer> | undefined;
+    const shadowIndices = decoded.takeShadowIndices() as Uint8Array<ArrayBuffer> | undefined;
     const decodeMilliseconds = performance.now() - start;
-    post({ type: "tile", id, tile: { meta, sourceETag, vertices, indices, texture }, decodeMilliseconds, isConfirmed }, texture === undefined ? [vertices.buffer, indices.buffer] : [vertices.buffer, indices.buffer, texture.buffer]);
+    const blocks = [vertices, indices, texture, shadowVertices, shadowIndices].flatMap((block) => (block === undefined ? [] : [block.buffer]));
+    post({ type: "tile", id, tile: { meta, sourceETag, vertices, indices, texture, shadowVertices, shadowIndices }, decodeMilliseconds, isConfirmed }, blocks);
     return true;
   } finally {
     decoded.free();

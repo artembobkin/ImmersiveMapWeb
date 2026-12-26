@@ -1677,6 +1677,7 @@ export class ImmersiveMapRenderer {
         buildingPlacements: this.buildings.casters,
         buildingRiseSignature: this.buildings.shadowRiseSignature,
         hasMovingModelCasters: this.models.state.hasMovingShadowCasters,
+        modelTileCasterSignature: this.models.modelTiles.shadowCasterSignature,
         terrain: reliefFrame?.shadowSignature,
         projectionView,
         drawWidth: width,

@@ -64,6 +64,9 @@ export interface ModelTileMeta {
   readonly y: number;
   readonly vertexCount: number;
   readonly indexCount: number;
+  /** The vertices and the indices of the meshes the tile's models cast their own shadows by: a tile of version 7, 0 or missing for none. */
+  readonly shadowVertexCount?: number;
+  readonly shadowIndexCount?: number;
   readonly boundsMinimum: readonly [number, number, number];
   readonly boundsMaximum: readonly [number, number, number];
   /** The stored positions into tile space, column-major (`ModelTileContents.positionMatrix`). */
@@ -76,6 +79,9 @@ export interface ModelTileMeta {
     readonly firstVertex?: number;
     readonly firstIndex: number;
     readonly indexCount: number;
+    /** The model's part of the tile's shadow indices: a model that stands in for no building casts a shadow of its own by it. 0 or missing for a model that casts none. */
+    readonly firstShadowIndex?: number;
+    readonly shadowIndexCount?: number;
     readonly boundsMinimum: readonly [number, number, number];
     readonly boundsMaximum: readonly [number, number, number];
     readonly latitude: number;
@@ -94,6 +100,9 @@ export interface DecodedModelTile {
   readonly indices: Uint8Array<ArrayBuffer>;
   /** `undefined` for a tile of version 7. */
   readonly texture: Uint8Array<ArrayBuffer> | undefined;
+  /** The shadow meshes of the tile's models, eight bytes a vertex (the position as three of four unsigned normalized shorts across the tile's box) and 32-bit indices counted from the first: `undefined` for a tile none of whose models casts a shadow of its own. */
+  readonly shadowVertices?: Uint8Array<ArrayBuffer> | undefined;
+  readonly shadowIndices?: Uint8Array<ArrayBuffer> | undefined;
 }
 
 export type ToModelTileWorker =

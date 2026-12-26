@@ -25,7 +25,7 @@ enum Blocks {
     /// Wasm memory until each is copied out.
     Stored { bytes: Vec<u8>, vertices: Range<usize>, indices: Range<usize>, texture: TextureBytes },
     /// Version 7, which has no texture.
-    Compact { vertices: Vec<u8>, indices: Vec<u16> },
+    Compact { vertices: Vec<u8>, indices: Vec<u16>, shadow_vertices: Vec<u8>, shadow_indices: Vec<u32> },
 }
 
 /// A model tile decoded and checked. A take method copies its block out once.
@@ -44,8 +44,8 @@ pub struct DecodedModelTile {
 #[wasm_bindgen(js_name = decodeModelTile)]
 pub fn decode_model_tile(bytes: Vec<u8>, z: u32, x: u32, y: u32, texture_mode: u8) -> Result<DecodedModelTile, JsError> {
     if format_version(&bytes) == Some(CompactTile::VERSION) {
-        let PreparedCompactTile { meta, vertices, indices } = prepare_compact(&bytes, z, x, y).map_err(|e| JsError::new(&e.to_string()))?;
-        return Ok(DecodedModelTile { meta, blocks: Blocks::Compact { vertices, indices } });
+        let PreparedCompactTile { meta, vertices, indices, shadow_vertices, shadow_indices } = prepare_compact(&bytes, z, x, y).map_err(|e| JsError::new(&e.to_string()))?;
+        return Ok(DecodedModelTile { meta, blocks: Blocks::Compact { vertices, indices, shadow_vertices, shadow_indices } });
     }
     let mode = TextureMode::from_byte(texture_mode).map_err(|e| JsError::new(&e))?;
     let PreparedTile { meta, vertices, indices, texture } = prepare(&bytes, z, x, y, mode).map_err(|e| JsError::new(&e.to_string()))?;
@@ -88,6 +88,25 @@ impl DecodedModelTile {
                 js_sys::Uint8Array::new(&words.buffer())
             }
         }
+    }
+
+    /// The vertices of the meshes the tile's models cast their own shadows
+    /// by, eight bytes each, in a fresh JS buffer: `undefined` for a tile
+    /// none of whose models casts one.
+    #[wasm_bindgen(js_name = takeShadowVertices)]
+    pub fn take_shadow_vertices(&mut self) -> Option<js_sys::Uint8Array> {
+        let Blocks::Compact { shadow_vertices, .. } = &mut self.blocks else { return None };
+        let vertices = std::mem::take(shadow_vertices);
+        (!vertices.is_empty()).then(|| js_sys::Uint8Array::from(&vertices[..]))
+    }
+
+    /// Their indices, `u32` counted from the tile's first shadow vertex, in a
+    /// fresh JS buffer: `undefined` with no shadow vertices.
+    #[wasm_bindgen(js_name = takeShadowIndices)]
+    pub fn take_shadow_indices(&mut self) -> Option<js_sys::Uint8Array> {
+        let Blocks::Compact { shadow_indices, .. } = &mut self.blocks else { return None };
+        let indices = std::mem::take(shadow_indices);
+        (!indices.is_empty()).then(|| js_sys::Uint8Array::new(&js_sys::Uint32Array::from(&indices[..]).buffer()))
     }
 
     /// The texture array, every layer of every level in the order of the
