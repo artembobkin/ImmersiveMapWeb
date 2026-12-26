@@ -7,7 +7,9 @@
 //! into what the main thread uploads, and a JSON description of the rest. A
 //! tile of version 7 gives its vertices and 16-bit indices, a tile of
 //! version 6 its vertex and 32-bit index blocks as stored and its texture
-//! array, as stored ASTC or decoded to RGBA8 for a GPU without ASTC.
+//! array, as stored ASTC or decoded to RGBA8 for a GPU without ASTC. The road
+//! tile worker runs it too: `decodeRoadTile` gives a road tile laid out as
+//! the GPU draws it.
 
 use std::ops::Range;
 
@@ -118,5 +120,65 @@ impl DecodedModelTile {
             TextureBytes::Stored(range) => js_sys::Uint8Array::from(&bytes[range]),
             TextureBytes::Decoded(pixels) => js_sys::Uint8Array::from(&pixels[..]),
         })
+    }
+}
+
+/// A road tile decoded, checked and laid out for the GPU (`road_tile::gpu`).
+/// A take method copies its block out once.
+#[wasm_bindgen]
+pub struct DecodedRoadTile {
+    meta: String,
+    tile: road_tile::gpu::PreparedRoadTile,
+}
+
+/// Decodes a road tile's bytes fetched for z/x/y and checks that the tile is
+/// that tile and that nothing in it names what is past its blocks. Throws
+/// with the format's message for bytes that are not a readable tile of
+/// z/x/y, which the worker answers as an unreadable tile.
+#[wasm_bindgen(js_name = decodeRoadTile)]
+pub fn decode_road_tile(bytes: Vec<u8>, z: u32, x: u32, y: u32) -> Result<DecodedRoadTile, JsError> {
+    let tile = road_tile::gpu::prepare(&bytes, z, x, y).map_err(|e| JsError::new(&e.to_string()))?;
+    Ok(DecodedRoadTile { meta: tile.meta(), tile })
+}
+
+#[wasm_bindgen]
+impl DecodedRoadTile {
+    /// The tile's description as JSON: its counts and its heights.
+    #[wasm_bindgen(getter)]
+    pub fn meta(&self) -> String {
+        self.meta.clone()
+    }
+
+    /// The vertices, 20 bytes each, in a fresh JS buffer.
+    #[wasm_bindgen(js_name = takeVertices)]
+    pub fn take_vertices(&mut self) -> js_sys::Uint8Array {
+        js_sys::Uint8Array::from(&std::mem::take(&mut self.tile.vertices)[..])
+    }
+
+    /// The indices, a triangle list of `u32`, in a fresh JS buffer.
+    #[wasm_bindgen(js_name = takeIndices)]
+    pub fn take_indices(&mut self) -> js_sys::Uint8Array {
+        js_sys::Uint8Array::new(&js_sys::Uint32Array::from(&std::mem::take(&mut self.tile.indices)[..]).buffer())
+    }
+
+    /// The paint table, four floats a record, in a fresh JS buffer.
+    #[wasm_bindgen(js_name = takePaint)]
+    pub fn take_paint(&mut self) -> js_sys::Uint8Array {
+        js_sys::Uint8Array::new(&js_sys::Float32Array::from(&std::mem::take(&mut self.tile.paint)[..]).buffer())
+    }
+
+    /// The vertices of the tile's shadow mesh, eight bytes each, in a fresh
+    /// JS buffer: `undefined` for a tile that casts nothing.
+    #[wasm_bindgen(js_name = takeShadowVertices)]
+    pub fn take_shadow_vertices(&mut self) -> Option<js_sys::Uint8Array> {
+        let vertices = std::mem::take(&mut self.tile.shadow_vertices);
+        (!vertices.is_empty()).then(|| js_sys::Uint8Array::from(&vertices[..]))
+    }
+
+    /// Their indices, `u32`, in a fresh JS buffer: `undefined` with none.
+    #[wasm_bindgen(js_name = takeShadowIndices)]
+    pub fn take_shadow_indices(&mut self) -> Option<js_sys::Uint8Array> {
+        let indices = std::mem::take(&mut self.tile.shadow_indices);
+        (!indices.is_empty()).then(|| js_sys::Uint8Array::new(&js_sys::Uint32Array::from(&indices[..]).buffer()))
     }
 }

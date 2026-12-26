@@ -144,12 +144,16 @@ export class FlatTilePipelines {
     this.pipelineLayout = device.createPipelineLayout({ bindGroupLayouts: [this.frameLayout, this.drawLayout, this.stylesLayout, this.reliefLayout] });
   }
 
-  /** A class's pipeline, its relief variant with `relief`. */
-  pipeline(tileClass: FlatTileClass, relief = false): GPURenderPipeline {
-    const key = `${tileClass}${relief ? " relief" : ""}`;
+  /**
+   * A class's pipeline, its relief variant with `relief`. `hidesRoads` is
+   * the roads' variant that draws no road in the cells its draw names
+   * (`hiddenRoadCells`), built when a frame first draws road tiles.
+   */
+  pipeline(tileClass: FlatTileClass, relief = false, hidesRoads = false): GPURenderPipeline {
+    const key = `${tileClass}${relief ? " relief" : ""}${hidesRoads ? " hidden" : ""}`;
     let pipeline = this.pipelines.get(key);
     if (!pipeline) {
-      pipeline = this.context.device.createRenderPipeline(this.descriptor(tileClass, relief));
+      pipeline = this.context.device.createRenderPipeline(this.descriptor(tileClass, relief, hidesRoads));
       this.pipelines.set(key, pipeline);
     }
     return pipeline;
@@ -163,13 +167,13 @@ export class FlatTilePipelines {
       classes.flatMap((c) =>
         variants.map(async (r) => {
           const key = `${c}${r ? " relief" : ""}`;
-          if (!this.pipelines.has(key)) this.pipelines.set(key, await this.context.device.createRenderPipelineAsync(this.descriptor(c, r)));
+          if (!this.pipelines.has(key)) this.pipelines.set(key, await this.context.device.createRenderPipelineAsync(this.descriptor(c, r, false)));
         }),
       ),
     );
   }
 
-  private descriptor(tileClass: FlatTileClass, relief: boolean): GPURenderPipelineDescriptor {
+  private descriptor(tileClass: FlatTileClass, relief: boolean, hidesRoads: boolean): GPURenderPipelineDescriptor {
     const { device, colorFormat, depthStencilFormat, sampleCount } = this.context;
     const code = [shading, groundFog, shadowLibrary, groundShadowReceiver, relief_, tile].join("\n");
     this.module ??= device.createShaderModule({ label: "tile", code });
@@ -179,6 +183,7 @@ export class FlatTilePipelines {
       kTileLineFields: tileClass === "opaqueFills" || tileClass === "fills" ? 0 : 1,
       kTileRoadRibbons: road ? 1 : 0,
       kTileRoadBlended: tileClass === "roadBlended" ? 1 : 0,
+      kTileRoadsHidden: road && hidesRoads ? 1 : 0,
       kTileGroundRelief: relief ? 1 : 0,
     };
     const blended = tileClass !== "opaqueFills" && tileClass !== "roadOpaque";
@@ -188,7 +193,7 @@ export class FlatTilePipelines {
     // ground is no plane, and the road keeps its triangle's depth.
     const roadOnPlane = tileClass === "roadBlended" && !relief;
     return {
-      label: `tile ${tileClass}${relief ? " relief" : ""}`,
+      label: `tile ${tileClass}${relief ? " relief" : ""}${hidesRoads ? " hidden" : ""}`,
       layout: this.pipelineLayout,
       vertex: { module, ...stageEntry(code, "tileVertex", constants), buffers: [tileVertexLayout] },
       fragment: {

@@ -27,6 +27,7 @@
 
 import { type VisibleTile, visibleTileKey } from "../../tile/placement/place-tile.ts";
 import { type Tile, tileCovers, tileParentAt } from "../../tile/tile.ts";
+import type { PyramidZooms } from "../../tile/placement/pyramid-coverage.ts";
 import { modelTileZooms } from "./model-tile-zooms.ts";
 
 /** What the store says of a wanted tile: on the GPU, on its way, or not coming this frame (the archive has no models there, or the tile failed and waits out its retry). */
@@ -51,6 +52,8 @@ export function planModelTiles(
   state: (tile: Tile) => ModelTileState,
   holdIfLoaded: (tile: Tile) => boolean,
   shown: readonly VisibleTile[] = [],
+  /** The zooms the tiles are at: the models', or another pyramid's planned the same way (the road tiles'). */
+  zooms: PyramidZooms = modelTileZooms,
 ): ModelTilePlan {
   const plan: ModelTilePlan = { drawn: [] };
   const wantedKeys = new Set(wanted.map(visibleTileKey));
@@ -62,7 +65,7 @@ export function planModelTiles(
 
   /** The loaded finer tiles inside a tile that is not loaded, the nearest zoom first. */
   const drawFiner = (node: VisibleTile): void => {
-    if (node.tile.z >= modelTileZooms.deepest) return;
+    if (node.tile.z >= zooms.deepest) return;
     for (let dy = 0; dy <= 1; dy++) {
       for (let dx = 0; dx <= 1; dx++) {
         const child: VisibleTile = { tile: { x: node.tile.x * 2 + dx, y: node.tile.y * 2 + dy, z: node.tile.z + 1 }, worldWrap: node.worldWrap };
@@ -95,7 +98,7 @@ export function planModelTiles(
     for (const [child, childMembers] of groups(members, node.tile.z + 1)) draw(child, childMembers);
   };
 
-  for (const [root, members] of groups(wanted, modelTileZooms.coarsest)) draw(root, members);
+  for (const [root, members] of groups(wanted, zooms.coarsest)) draw(root, members);
   return plan;
 }
 

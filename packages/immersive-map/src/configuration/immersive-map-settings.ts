@@ -23,6 +23,8 @@ import { withBuildingTilesOptions, withBuildingTileSource } from "./building-til
 import type { BuildingTilesSettings, ImmersiveMapBuildingTileSource } from "./building-tiles-settings.ts";
 import { clampedDistanceZoomDrop, clampedModelDepthBias, withModelArchiveOptions } from "./model-archive-settings.ts";
 import type { ModelArchiveSettings } from "./model-archive-settings.ts";
+import { withRoadArchiveOptions } from "./road-archive-settings.ts";
+import type { RoadArchiveSettings } from "./road-archive-settings.ts";
 import { clampedModelDarkness } from "./model-lighting-settings.ts";
 import type { ModelLightingSettings } from "./model-lighting-settings.ts";
 import type { PinSettings } from "./pin-settings.ts";
@@ -92,6 +94,12 @@ export interface ImmersiveMapSettingsData {
    * they load. See `BuildingTilesSettings`.
    */
   readonly buildingTiles: BuildingTilesSettings;
+  /**
+   * The tiles the map's roads come from as meshes, with their markings, and
+   * how they load and draw. No source in the day's file: the map then draws
+   * its roads flat. See `RoadArchiveSettings`.
+   */
+  readonly roadArchive: RoadArchiveSettings;
 }
 
 /** The options of the ground relief's modifier (`ImmersiveMapSettings.groundRelief`). */
@@ -711,6 +719,41 @@ export class ImmersiveMapSettings {
    */
   modelArchiveSettings(options: Options<ModelArchiveSettings, "depthBias">): ImmersiveMapSettings {
     return this.with({ modelArchive: withModelArchiveOptions(this.data.modelArchive, options) });
+  }
+
+  /**
+   * Points the map at an archive of road tiles, or with null at none: the
+   * map then draws its roads flat, as it does without one. The archive is
+   * one PMTiles v3 file, read over HTTP range requests apart from the map's
+   * own, and `headers` are added to every request.
+   *
+   * A road tile holds the roads of its square as meshes: the decks of the
+   * streets and the bridges with what holds them up, and the markings
+   * painted on the decks. While one is drawn the map draws no flat road of
+   * its own inside that square. Whether the roads draw at all is
+   * `roads3DEnabled`, and how they load and draw `roadArchiveSettings`,
+   * whichever order the three are written in.
+   */
+  roadArchive(archiveURL: string | null, headers: Readonly<Record<string, string>> = {}): ImmersiveMapSettings {
+    return this.with({ roadArchive: { ...this.data.roadArchive, tileURLTemplate: null, archiveURL, requestHeaders: headers } });
+  }
+
+  /**
+   * Whether the roads of the road tiles draw. Off, no road tile is asked
+   * for or drawn and the map's own flat roads draw, the archive staying
+   * named, and the buildings and the models are as they were. Applies live.
+   */
+  roads3DEnabled(isEnabled: boolean): ImmersiveMapSettings {
+    return this.with({ roadArchive: { ...this.data.roadArchive, isEnabled } });
+  }
+
+  /**
+   * How the roads of the road tiles load and draw, an omitted value left as
+   * configured: the budgets, the zoom they draw from, and the colours of
+   * their materials and of their paints.
+   */
+  roadArchiveSettings(options: Options<RoadArchiveSettings>): ImmersiveMapSettings {
+    return this.with({ roadArchive: withRoadArchiveOptions(this.data.roadArchive, options) });
   }
 
   /**

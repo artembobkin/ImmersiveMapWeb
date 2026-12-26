@@ -15,7 +15,7 @@
 import { ImmersiveMapProjection } from "../../geo/immersive-map-projection.ts";
 import type { Vec2 } from "../../math/vec.ts";
 import type { VisibleTile } from "../../tile/placement/place-tile.ts";
-import { type PyramidDistance, pyramidNeighbours, pyramidSquares, pyramidWithoutPastCoarsest } from "../../tile/placement/pyramid-coverage.ts";
+import { type PyramidDistance, type PyramidZooms, pyramidNeighbours, pyramidSquares, pyramidWithoutPastCoarsest } from "../../tile/placement/pyramid-coverage.ts";
 import type { VisibleContentState } from "../../tile/visibility/visible-content-state.ts";
 import { modelTileZooms } from "./model-tile-zooms.ts";
 
@@ -40,10 +40,17 @@ export type ModelTileCoverage = Pick<VisibleContentState, "visibleTiles" | "tile
  * wanted. Past the distance that wants models coarser than any there are,
  * none is wanted, and the buildings stand there as plain boxes.
  */
-export function wantedModelTiles({ visibleTiles, tileZoomLevel, center, flatRingBands }: ModelTileCoverage, cameraZoom: number, distance: Omit<PyramidDistance, "coarsest">, last: readonly VisibleTile[]): VisibleTile[] {
-  const pyramidDistance = { ...distance, coarsest: modelTileZooms.coarsest };
-  const squares = pyramidSquares(visibleTiles, tileZoomLevel, cameraZoom, modelTileZooms, pyramidDistance, last);
-  const reach = flatRingBands.filter((band) => band.zoom >= modelTileZooms.coarsest).at(-1)?.distance;
+export function wantedModelTiles(
+  { visibleTiles, tileZoomLevel, center, flatRingBands }: ModelTileCoverage,
+  cameraZoom: number,
+  distance: Omit<PyramidDistance, "coarsest">,
+  last: readonly VisibleTile[],
+  /** The zooms the tiles are at: the models', or another pyramid's wanted the same way (the road tiles'). */
+  zooms: PyramidZooms = modelTileZooms,
+): VisibleTile[] {
+  const pyramidDistance = { ...distance, coarsest: zooms.coarsest };
+  const squares = pyramidSquares(visibleTiles, tileZoomLevel, cameraZoom, zooms, pyramidDistance, last);
+  const reach = flatRingBands.filter((band) => band.zoom >= zooms.coarsest).at(-1)?.distance;
   const wanted = [...squares, ...pyramidNeighbours(squares, tileZoomLevel, [Math.floor(center.tileX), Math.floor(center.tileY)], reach)];
   return pyramidWithoutPastCoarsest(wanted, zoomsPastCoarsestDrawn, cameraZoom, pyramidDistance, last);
 }

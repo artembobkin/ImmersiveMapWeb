@@ -116,6 +116,7 @@ import { type ImmersiveMapPinTapEvent, PinSelection } from "../pins/selection/pi
 import { ImmersiveMapAnnotations } from "../annotations/immersive-map-annotations.ts";
 import { AttributionBadge } from "./attribution/attribution-badge.ts";
 import { ImmersiveMapModelRuntime } from "./immersive-map-model-runtime.ts";
+import { RoadTileRuntime } from "../roads/road-tile-runtime.ts";
 import type { ImmersiveMapSceneModelsController } from "../scene-models/immersive-map-scene-models-controller.ts";
 import type { ImmersiveMapSceneModelTapEvent } from "../scene-models/immersive-map-scene-model-tap-event.ts";
 import type { SceneModelFrameInput } from "../scene-models/scene-model-render-subsystem.ts";
@@ -442,6 +443,8 @@ export class ImmersiveMapRenderer {
   private pinFrame: PinFrameInput | undefined;
   /** The 3D models: the app's scene models and the model tiles' (`ImmersiveMapModelRuntime`). */
   private readonly models: ImmersiveMapModelRuntime;
+  /** The roads of the road tiles, drawn as meshes (`ImmersiveMapSettings.roadArchive`). */
+  private readonly roads: RoadTileRuntime;
   /** The darkness the app set for the models (`ImmersiveMapRendererOptions.darkness`). */
   private readonly darkness: ModelTileDarknessSource | undefined;
   private readonly hiddenModels: HiddenModelTileModelsSource | undefined;
@@ -714,6 +717,20 @@ export class ImmersiveMapRenderer {
       this.models.state,
     );
     this.models.register(this.engine, () => this.engine.register(this.buildings));
+    // The roads as meshes, in the models' layer and under their light.
+    this.roads = new RoadTileRuntime({
+      gpu,
+      pipeline: pipelineContextOf(gpu, sampleCount),
+      standingPipelines,
+      standingFrame: this.standingFrame,
+      settings: () => this.settings,
+      darkness: options.darkness,
+      frame: () => this.modelTileFrame!,
+      requestFrame: () => {
+        if (!this.destroyed) this.loop.requestFrame("tileAvailable");
+      },
+    });
+    this.roads.register(this.engine);
     // Before the ground of either surface: the planner's decision in the stencil.
     this.placementStencil = new PlacementStencilSubsystem(device, placement, tileState, this.reliefGpu, flattening);
     this.engine.register(this.placementStencil);
@@ -724,7 +741,7 @@ export class ImmersiveMapRenderer {
     this.resampleRaster = (rasterization) =>
       this.rasterTiles.currentPipeline.resampled({ device, colorFormat: gpu.colorFormat, depthStencilFormat: gpu.depthStencilFormat, sampleCount }, pipelines, rasterization, gpu.capabilities.clipDistances);
     this.engine.register(this.rasterTiles);
-    this.engine.register(new FlatMapSurfaceSubsystem(pipelines, tileState, this.reliefGpu));
+    this.engine.register(new FlatMapSurfaceSubsystem(pipelines, tileState, this.reliefGpu, () => this.roads.subsystem.drawnTiles));
     // The mountains' shadows, into the shadow map's windows as the buildings'.
     if (this.relief !== undefined) {
       this.reliefCasters = new GroundReliefShadowCasterSubsystem(device, pipelines.drawLayout, this.reliefGpu, flattening, tileState, () => this.shadows.frameState);
@@ -1097,6 +1114,7 @@ export class ImmersiveMapRenderer {
     this.labelPrepare?.adopt(settings.data.labels);
     this.adoptPinSettings(settings);
     this.models.applySettings(settings);
+    this.roads.applySettings(settings);
     this.buildingTiles.applySettings(settings);
     this.adoptRasterization(settings.tiles.rasterization);
     if (settings.data.labels.isEnabled) this.labelsFadedOut = false;
@@ -1399,6 +1417,7 @@ export class ImmersiveMapRenderer {
     (this.loader as TileLoader<DownloadHandle> | undefined)?.networkDidReturn();
     this.relief?.store.networkDidReturn();
     (this.models as ImmersiveMapModelRuntime | undefined)?.networkDidReturn();
+    (this.roads as RoadTileRuntime | undefined)?.networkDidReturn();
     (this.buildingTiles as BuildingTilesRuntime | undefined)?.networkDidReturn();
   }
 
@@ -1452,6 +1471,7 @@ export class ImmersiveMapRenderer {
     this.tileGridRuntime.destroy();
     this.postProcessing.destroy();
     this.models.destroy();
+    this.roads.destroy();
     this.sceneModelTapListeners.clear();
     this.engine.destroy();
     // A canvas the map keeps is handed to the next renderer's device.
@@ -1677,7 +1697,8 @@ export class ImmersiveMapRenderer {
         buildingPlacements: this.buildings.casters,
         buildingRiseSignature: this.buildings.shadowRiseSignature,
         hasMovingModelCasters: this.models.state.hasMovingShadowCasters,
-        modelTileCasterSignature: this.models.modelTiles.shadowCasterSignature,
+        // The casters of the models and of the roads, each a counter of its own: the two told apart in one number.
+        modelTileCasterSignature: this.models.modelTiles.shadowCasterSignature + this.roads.subsystem.shadowCasterSignature * 1_000_000,
         terrain: reliefFrame?.shadowSignature,
         projectionView,
         drawWidth: width,
@@ -1734,7 +1755,7 @@ export class ImmersiveMapRenderer {
         requestedTiles: placement.requestedTilesCount,
         pendingTerrainTiles: relief?.state.pendingTerrainTileCount ?? 0,
         pendingLayerMeshes: this.layerRuntime.subsystem.pendingCount,
-        pendingSceneModelMeshes: this.models.pendingCount,
+        pendingSceneModelMeshes: this.models.pendingCount + this.roads.pendingCount,
         pendingBuildingTiles: this.buildings.pendingCount,
         labelFadeActive: this.labelPrepare?.hasActiveFadeAnimations ?? false,
         pinAnimationActive: this.pinsRenderer?.hasActiveAnimations ?? false,
@@ -1768,7 +1789,7 @@ export class ImmersiveMapRenderer {
         terrainFollowReport: renderCamera.lastTerrainFollowReport ?? undefined,
         timings: { frameDeltaSeconds: deltaTime, cpuMilliseconds: performance.now() - cpuStart, gpuMilliseconds: this.engine.gpuMilliseconds, drawCount: this.engine.drawParameters.recordCount },
         tiles: { visible: placement.visibleTilesCount, ready: placement.readyTilesCount, requested: placement.requestedTilesCount, rendered: placement.renderedTilesCount },
-        pending: { terrainTiles: relief?.state.pendingTerrainTileCount ?? 0, layerMeshes: this.layerRuntime.subsystem.pendingCount, sceneModelMeshes: this.models.pendingCount, buildingTiles: this.buildings.pendingCount },
+        pending: { terrainTiles: relief?.state.pendingTerrainTileCount ?? 0, layerMeshes: this.layerRuntime.subsystem.pendingCount, sceneModelMeshes: this.models.pendingCount + this.roads.pendingCount, buildingTiles: this.buildings.pendingCount },
         ...this.debugLabelReport(height),
       });
     }
@@ -1784,7 +1805,7 @@ export class ImmersiveMapRenderer {
         transition,
         pendingTerrainTiles: relief?.state.pendingTerrainTileCount ?? 0,
         pendingLayerMeshes: this.layerRuntime.subsystem.pendingCount,
-        pendingSceneModelMeshes: this.models.pendingCount,
+        pendingSceneModelMeshes: this.models.pendingCount + this.roads.pendingCount,
         pendingBuildingTiles: this.buildings.pendingCount,
         drawnAppLayers: this.layerRuntime.subsystem.drawnLayerCount,
         drawnTileGridTiles: this.tileGridRuntime.subsystem.drawnTileCount,
